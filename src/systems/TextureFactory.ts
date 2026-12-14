@@ -28,105 +28,173 @@ interface ChibiStyle {
 function drawChibi(
   scene: Phaser.Scene,
   key: string,
-  size: number,
+  width: number,
+  height: number,
   style: ChibiStyle
 ): void {
-  const canvasTex = scene.textures.createCanvas(key, size, size);
+  const canvasTex = scene.textures.createCanvas(key, width, height);
   if (!canvasTex) return;
   const ctx = canvasTex.getContext();
-  const s = size / 40; // scale factor relative to 40x40
+  const s = width / 48; // base logical canvas: 48x60
 
   ctx.save();
   ctx.scale(s, s);
 
   // Drop shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
   ctx.beginPath();
-  ctx.ellipse(20, 36, 10, 3.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(24, 56, 12, 3.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Back hair
+  // Flowing back hair
   ctx.fillStyle = style.hairShade;
   ctx.beginPath();
-  ctx.roundRect(8, 10, 24, 22, 10);
-  ctx.fill();
-
-  // Gothic dress / body
-  ctx.fillStyle = style.outfitColor;
-  ctx.beginPath();
-  ctx.moveTo(13, 24);
-  ctx.lineTo(27, 24);
-  ctx.lineTo(30, 35);
-  ctx.lineTo(10, 35);
+  ctx.moveTo(12, 16);
+  ctx.quadraticCurveTo(8, 34, 11, 46);
+  ctx.lineTo(37, 46);
+  ctx.quadraticCurveTo(40, 34, 36, 16);
   ctx.closePath();
   ctx.fill();
 
-  // Dress trim / collar
+  // Legs & knee-high socks
+  ctx.fillStyle = '#ffe9dc';
+  ctx.fillRect(18, 44, 4, 5);
+  ctx.fillRect(26, 44, 4, 5);
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(18, 47, 4, 6);
+  ctx.fillRect(26, 47, 4, 6);
+  // Shoes
   ctx.fillStyle = style.trimColor;
-  ctx.fillRect(15, 24, 10, 3);
-  ctx.fillRect(12, 33, 16, 2);
+  ctx.beginPath();
+  ctx.roundRect(17, 52, 6, 3.5, 1.5);
+  ctx.roundRect(25, 52, 6, 3.5, 1.5);
+  ctx.fill();
+
+  // Arms & puffed sleeves
+  ctx.fillStyle = style.outfitColor;
+  ctx.beginPath();
+  ctx.ellipse(14, 32, 3.5, 4.5, 0.3, 0, Math.PI * 2);
+  ctx.ellipse(34, 32, 3.5, 4.5, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffe9dc';
+  ctx.beginPath();
+  ctx.arc(12.5, 36.5, 2.2, 0, Math.PI * 2);
+  ctx.arc(35.5, 36.5, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Gothic layered dress (bodice + pleated skirt)
+  ctx.fillStyle = style.outfitColor;
+  ctx.beginPath();
+  ctx.moveTo(17, 27);
+  ctx.lineTo(31, 27);
+  ctx.lineTo(35, 45);
+  ctx.lineTo(13, 45);
+  ctx.closePath();
+  ctx.fill();
+
+  // Skirt pleats & lace trim
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(20, 35);
+  ctx.lineTo(18, 45);
+  ctx.moveTo(24, 35);
+  ctx.lineTo(24, 45);
+  ctx.moveTo(28, 35);
+  ctx.lineTo(30, 45);
+  ctx.stroke();
+
+  ctx.fillStyle = style.trimColor;
+  ctx.fillRect(13.5, 43, 21, 2);
+  // Waist belt & chest gem
+  ctx.fillRect(17, 33, 14, 2);
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.moveTo(24, 27);
+  ctx.lineTo(21, 31);
+  ctx.lineTo(27, 31);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = style.trimColor;
+  ctx.beginPath();
+  ctx.arc(24, 29.5, 1.4, 0, Math.PI * 2);
+  ctx.fill();
 
   // Face
   ctx.fillStyle = '#ffe9dc';
   ctx.beginPath();
-  ctx.arc(20, 17, 9.5, 0, Math.PI * 2);
+  ctx.arc(24, 18, 10.5, 0, Math.PI * 2);
   ctx.fill();
 
   // Blush
   ctx.fillStyle = 'rgba(244, 114, 182, 0.45)';
   ctx.beginPath();
-  ctx.ellipse(14.5, 19.5, 2.2, 1.2, 0, 0, Math.PI * 2);
-  ctx.ellipse(25.5, 19.5, 2.2, 1.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(17.5, 20.5, 2.4, 1.3, 0, 0, Math.PI * 2);
+  ctx.ellipse(30.5, 20.5, 2.4, 1.3, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eyes
+  // Expressive anime eyes (iris + pupil + eyelashes + double highlight)
+  ctx.fillStyle = '#1f2937';
+  ctx.beginPath();
+  ctx.ellipse(19.5, 18.5, 2.6, 3.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(28.5, 18.5, 2.6, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.fillStyle = style.eyeColor;
   ctx.beginPath();
-  ctx.ellipse(16, 17.5, 2.1, 2.7, 0, 0, Math.PI * 2);
-  ctx.ellipse(24, 17.5, 2.1, 2.7, 0, 0, Math.PI * 2);
+  ctx.ellipse(19.5, 19, 2.0, 2.4, 0, 0, Math.PI * 2);
+  ctx.ellipse(28.5, 19, 2.0, 2.4, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eye highlights
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(16.7, 16.5, 0.9, 0, Math.PI * 2);
-  ctx.arc(24.7, 16.5, 0.9, 0, Math.PI * 2);
+  ctx.arc(20.3, 17.5, 1.0, 0, Math.PI * 2);
+  ctx.arc(29.3, 17.5, 1.0, 0, Math.PI * 2);
+  ctx.arc(18.7, 20.2, 0.5, 0, Math.PI * 2);
+  ctx.arc(27.7, 20.2, 0.5, 0, Math.PI * 2);
   ctx.fill();
 
   // Front hair / bangs
   ctx.fillStyle = style.hairColor;
   ctx.beginPath();
-  ctx.arc(20, 14, 10.5, Math.PI, Math.PI * 2);
-  ctx.lineTo(30.5, 17);
-  ctx.lineTo(26, 13.5);
-  ctx.lineTo(23, 17.5);
-  ctx.lineTo(20, 13.5);
-  ctx.lineTo(17, 17.5);
-  ctx.lineTo(14, 13.5);
-  ctx.lineTo(9.5, 17);
+  ctx.arc(24, 14.5, 11.5, Math.PI, Math.PI * 2);
+  ctx.lineTo(35.5, 18);
+  ctx.lineTo(31, 14);
+  ctx.lineTo(27.5, 18.5);
+  ctx.lineTo(24, 14);
+  ctx.lineTo(20.5, 18.5);
+  ctx.lineTo(17, 14);
+  ctx.lineTo(12.5, 18);
   ctx.closePath();
   ctx.fill();
+
+  // Hair shine
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(24, 13, 7.5, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
 
   // Side hair strands
   ctx.fillStyle = style.hairColor;
   ctx.beginPath();
-  ctx.roundRect(8.5, 13, 3.8, 16, 2);
-  ctx.roundRect(27.7, 13, 3.8, 16, 2);
+  ctx.roundRect(11.5, 14, 4, 18, 2);
+  ctx.roundRect(32.5, 14, 4, 18, 2);
   ctx.fill();
 
-  // Optional black ribbon (Blue-haired protagonist)
+  // Optional black ribbon (Protagonist)
   if (style.hasRibbon) {
     ctx.fillStyle = '#111827';
     ctx.beginPath();
-    ctx.moveTo(10, 11);
-    ctx.lineTo(6, 8);
-    ctx.lineTo(6, 14);
+    ctx.moveTo(13, 11);
+    ctx.lineTo(7.5, 7.5);
+    ctx.lineTo(7.5, 14.5);
     ctx.closePath();
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(30, 11);
-    ctx.lineTo(34, 8);
-    ctx.lineTo(34, 14);
+    ctx.moveTo(35, 11);
+    ctx.lineTo(40.5, 7.5);
+    ctx.lineTo(40.5, 14.5);
     ctx.closePath();
     ctx.fill();
   }
@@ -135,7 +203,7 @@ function drawChibi(
   if (style.hasBeret) {
     ctx.fillStyle = '#be123c';
     ctx.beginPath();
-    ctx.ellipse(21, 6.5, 9, 4, -0.15, 0, Math.PI * 2);
+    ctx.ellipse(25, 6, 10, 4.2, -0.15, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#fda4af';
     ctx.lineWidth = 1;
@@ -152,7 +220,7 @@ export function createProceduralTextures(scene: Phaser.Scene): void {
   }
 
   // Protagonist: Blue-haired gothic chibi (Oblivionis-inspired)
-  drawChibi(scene, TEXTURE_KEYS.PLAYER, 40, {
+  drawChibi(scene, TEXTURE_KEYS.PLAYER, 48, 60, {
     hairColor: '#7dd3fc',
     hairShade: '#38bdf8',
     eyeColor: '#eab308',
@@ -162,7 +230,7 @@ export function createProceduralTextures(scene: Phaser.Scene): void {
   });
 
   // Enemy Chaser: Blonde-haired chibi
-  drawChibi(scene, TEXTURE_KEYS.ENEMY_CHASER, 40, {
+  drawChibi(scene, TEXTURE_KEYS.ENEMY_CHASER, 48, 60, {
     hairColor: '#fde047',
     hairShade: '#eab308',
     eyeColor: '#9333ea',
@@ -171,7 +239,7 @@ export function createProceduralTextures(scene: Phaser.Scene): void {
   });
 
   // Enemy Shooter: Purple-haired chibi
-  drawChibi(scene, TEXTURE_KEYS.ENEMY_SHOOTER, 40, {
+  drawChibi(scene, TEXTURE_KEYS.ENEMY_SHOOTER, 48, 60, {
     hairColor: '#c084fc',
     hairShade: '#9333ea',
     eyeColor: '#7e22ce',
@@ -180,7 +248,7 @@ export function createProceduralTextures(scene: Phaser.Scene): void {
   });
 
   // Enemy Dasher: Dark-haired chibi
-  drawChibi(scene, TEXTURE_KEYS.ENEMY_DASHER, 40, {
+  drawChibi(scene, TEXTURE_KEYS.ENEMY_DASHER, 48, 60, {
     hairColor: '#374151',
     hairShade: '#1f2937',
     eyeColor: '#0284c7',
@@ -188,8 +256,8 @@ export function createProceduralTextures(scene: Phaser.Scene): void {
     trimColor: '#dc2626'
   });
 
-  // Boss: Silver-haired gothic chibi with red beret (64x64)
-  drawChibi(scene, TEXTURE_KEYS.BOSS, 64, {
+  // Boss: Silver-haired gothic chibi with red beret (72x90)
+  drawChibi(scene, TEXTURE_KEYS.BOSS, 72, 90, {
     hairColor: '#e2e8f0',
     hairShade: '#94a3b8',
     eyeColor: '#e11d48',
