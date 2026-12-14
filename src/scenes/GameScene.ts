@@ -8,7 +8,7 @@ import { audioSynth } from '../systems/AudioSynth';
 import { generateRoom, ObstacleDef, RoomConfig } from '../systems/DungeonGenerator';
 import { DEFAULT_PLAYER_STATS, PlayerStats } from '../types/game';
 import { UpgradeOption } from '../systems/UpgradeSystem';
-import { loadSave, writeSave } from '../systems/SaveSystem';
+import { loadSave, loadSettings, writeSave } from '../systems/SaveSystem';
 import { spawnPulseRing } from '../systems/Animations';
 
 const VIEW_WIDTH = 960;
@@ -47,6 +47,7 @@ export class GameScene extends Phaser.Scene {
   private bossFillGfx: Phaser.GameObjects.Graphics | null = null;
   private bossPhaseText: Phaser.GameObjects.Text | null = null;
   private bossGhostRatio = 1;
+  private screenShakeEnabled = true;
   private bossPhase2Triggered = false;
   private bossMinions: Enemy[] = [];
   private indicatorGfx!: Phaser.GameObjects.Graphics;
@@ -67,6 +68,7 @@ export class GameScene extends Phaser.Scene {
     this.doorUnlocked = false;
     this.transitioning = false;
     this.shardsEarned = data?.shardsEarned ?? 0;
+    this.screenShakeEnabled = loadSettings().screenShake;
     this.roomConfig = generateRoom(roomIndex, 6);
     const roomW = this.roomConfig.width;
     const roomH = this.roomConfig.height;
@@ -179,7 +181,7 @@ export class GameScene extends Phaser.Scene {
           audioSynth.playEnemyDeath();
           this.particles.setParticleTint(0xf472b6);
           this.particles.explode(42, boss.x, boss.y);
-          this.cameras.main.shake(260, 0.015);
+          this.shakeCamera(260, 0.015);
           boss.destroy();
           this.boss = null;
           this.shardsEarned += 25;
@@ -243,6 +245,15 @@ export class GameScene extends Phaser.Scene {
     this.restartKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.R);
 
     this.createHud();
+
+    // Persist this run so "继续游戏" can resume from the current room.
+    const save = loadSave();
+    save.currentRun = {
+      roomIndex: this.roomConfig.roomIndex,
+      playerStats: { ...this.player.stats },
+      shardsEarned: this.shardsEarned
+    };
+    writeSave(save);
   }
 
   public update(time: number): void {
@@ -311,7 +322,7 @@ export class GameScene extends Phaser.Scene {
             : 0x94a3b8
       );
       this.particles.explode(16, enemy.x, enemy.y);
-      this.cameras.main.shake(90, 0.005);
+      this.shakeCamera(90, 0.005);
       enemy.destroy();
       this.shardsEarned += 2;
 
@@ -384,7 +395,7 @@ export class GameScene extends Phaser.Scene {
     const damaged = this.player.takeDamage(amount);
     if (!damaged) return;
 
-    this.cameras.main.shake(140, 0.01);
+    this.shakeCamera(140, 0.01);
     this.particles.setParticleTint(0xf43f5e);
     this.particles.explode(12, this.player.x, this.player.y);
 
@@ -401,7 +412,9 @@ export class GameScene extends Phaser.Scene {
     this.indicatorGfx.clear();
     const save = loadSave();
     save.shards += this.shardsEarned;
+    save.totalShardsEarned += this.shardsEarned;
     save.bestRoom = Math.max(save.bestRoom, this.roomConfig.roomIndex);
+    save.currentRun = null;
     if (victory) {
       save.totalClears += 1;
     }
@@ -446,6 +459,12 @@ export class GameScene extends Phaser.Scene {
           shardsEarned: this.shardsEarned
         });
       });
+    }
+  }
+
+  private shakeCamera(duration: number, intensity: number): void {
+    if (this.screenShakeEnabled) {
+      this.cameras.main.shake(duration, intensity);
     }
   }
 
@@ -830,7 +849,7 @@ export class GameScene extends Phaser.Scene {
     const roomH = this.roomConfig.height;
 
     this.boss.playPhaseTwoIntro();
-    this.cameras.main.shake(340, 0.014);
+    this.shakeCamera(340, 0.014);
     this.particles.setParticleTint(0xf472b6);
     this.particles.explode(34, this.boss.x, this.boss.y);
     audioSynth.playDoorUnlock();

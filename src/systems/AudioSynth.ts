@@ -1,7 +1,13 @@
 class AudioSynth {
   private ctx: AudioContext | null = null;
+  private muted = false;
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+  }
 
   private ensureContext(): AudioContext | null {
+    if (this.muted) return null;
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
