@@ -22,8 +22,10 @@ export class GameOverScene extends Phaser.Scene {
     this.add
       .text(width / 2, 130, data.victory ? '地牢通关！' : '冒险结束', {
         fontSize: '40px',
+        fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
         color: data.victory ? '#4ade80' : '#f43f5e',
-        fontStyle: 'bold'
+        fontStyle: 'bold',
+        padding: { x: 8, y: 8 }
       })
       .setOrigin(0.5);
 
@@ -34,9 +36,11 @@ export class GameOverScene extends Phaser.Scene {
         `到达房间: ${data.roomReached} / ${data.totalRooms}\n本局获得碎片: +${data.shardsEarned}\n当前总碎片: ${save.shards}`,
         {
           fontSize: '20px',
+          fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
           color: '#e2e8f0',
           align: 'center',
-          lineSpacing: 12
+          lineSpacing: 12,
+          padding: { x: 8, y: 8 }
         }
       )
       .setOrigin(0.5);

@@ -65,18 +65,23 @@ export class UpgradeScene extends Phaser.Scene {
       this.add
         .text(cx, cy - 42, opt.title, {
           fontSize: '20px',
+          fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
           color: '#f8fafc',
           fontStyle: 'bold',
-          align: 'center'
+          align: 'center',
+          padding: { x: 6, y: 6 }
         })
         .setOrigin(0.5);
 
       this.add
         .text(cx, cy + 28, opt.description, {
           fontSize: '15px',
+          fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
           color: '#cbd5e1',
           align: 'center',
-          lineSpacing: 6
+          lineSpacing: 6,
+          padding: { x: 6, y: 6 },
+          wordWrap: { width: 196 }
         })
         .setOrigin(0.5);
 
