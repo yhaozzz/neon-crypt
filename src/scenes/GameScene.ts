@@ -115,7 +115,7 @@ export class GameScene extends Phaser.Scene {
     if (this.roomConfig.roomIndex >= this.roomConfig.totalRooms) {
       this.boss = new Boss(this, ROOM_WIDTH / 2, 180, this.enemyBullets);
       this.physics.add.collider(this.boss, this.walls);
-      this.physics.add.overlap(this.bullets, this.boss, (bulletObj, bossObj) => {
+      this.physics.add.overlap(this.bullets, this.boss, (bossObj, bulletObj) => {
         const bullet = bulletObj as Projectile;
         const boss = bossObj as Boss;
         if (!bullet.active || !boss.active) return;

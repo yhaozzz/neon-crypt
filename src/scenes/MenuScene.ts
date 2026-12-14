@@ -48,7 +48,9 @@ export class MenuScene extends Phaser.Scene {
     this.add
       .text(width / 2, 118, '2D 俯视角动作肉鸽', {
         fontSize: '15px',
-        color: '#94a3b8'
+        fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+        color: '#94a3b8',
+        padding: { x: 6, y: 6 }
       })
       .setOrigin(0.5);
 
@@ -59,8 +61,10 @@ export class MenuScene extends Phaser.Scene {
         `碎片: ${this.saveData.shards}   |   最高房间: ${this.saveData.bestRoom}   |   通关次数: ${this.saveData.totalClears}`,
         {
           fontSize: '15px',
+          fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
           color: '#fde047',
-          fontStyle: 'bold'
+          fontStyle: 'bold',
+          padding: { x: 6, y: 6 }
         }
       )
       .setOrigin(0.5);
@@ -69,8 +73,10 @@ export class MenuScene extends Phaser.Scene {
     this.add
       .text(width / 2, 206, '永久强化（跨局保留）', {
         fontSize: '16px',
+        fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
         color: '#e2e8f0',
-        fontStyle: 'bold'
+        fontStyle: 'bold',
+        padding: { x: 6, y: 6 }
       })
       .setOrigin(0.5);
 
@@ -91,7 +97,9 @@ export class MenuScene extends Phaser.Scene {
           `${item.label} (等级 ${level}/${item.maxLevel})  —  ${item.bonusText}`,
           {
             fontSize: '14px',
-            color: '#e2e8f0'
+            fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+            color: '#e2e8f0',
+            padding: { x: 4, y: 6 }
           }
         )
         .setOrigin(0, 0.5);
@@ -103,8 +111,10 @@ export class MenuScene extends Phaser.Scene {
       const btnText = this.add
         .text(width / 2 + 185, y, isMax ? '已满级' : `${cost} 碎片`, {
           fontSize: '13px',
+          fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
           color: isMax ? '#64748b' : '#f8fafc',
-          fontStyle: 'bold'
+          fontStyle: 'bold',
+          padding: { x: 4, y: 4 }
         })
         .setOrigin(0.5);
 
