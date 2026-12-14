@@ -12,6 +12,10 @@ const config: Phaser.Types.Core.GameConfig = {
   parent: 'game-container',
   backgroundColor: '#0b0d14',
   pixelArt: false,
+  render: {
+    antialias: true,
+    roundPixels: true
+  },
   physics: {
     default: 'arcade',
     arcade: {
