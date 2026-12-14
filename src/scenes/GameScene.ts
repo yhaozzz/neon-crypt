@@ -5,13 +5,14 @@ import { Enemy, EnemyProjectile } from '../entities/Enemy';
 import { Boss } from '../entities/Boss';
 import { TEXTURE_KEYS } from '../systems/TextureFactory';
 import { audioSynth } from '../systems/AudioSynth';
-import { generateRoom, RoomConfig } from '../systems/DungeonGenerator';
+import { generateRoom, ObstacleDef, RoomConfig } from '../systems/DungeonGenerator';
 import { DEFAULT_PLAYER_STATS, PlayerStats } from '../types/game';
 import { UpgradeOption } from '../systems/UpgradeSystem';
 import { loadSave, writeSave } from '../systems/SaveSystem';
+import { spawnPulseRing } from '../systems/Animations';
 
-const ROOM_WIDTH = 960;
-const ROOM_HEIGHT = 640;
+const VIEW_WIDTH = 960;
+const VIEW_HEIGHT = 640;
 const TILE_SIZE = 32;
 
 export interface GameSceneData {
@@ -36,11 +37,21 @@ export class GameScene extends Phaser.Scene {
   private shardsEarned = 0;
 
   private hpText!: Phaser.GameObjects.Text;
+  private hpHearts!: Phaser.GameObjects.Graphics;
+  private hpSignature = '';
   private roomText!: Phaser.GameObjects.Text;
   private enemyCountText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
   private dashBarFill!: Phaser.GameObjects.Rectangle;
-  private bossBarFill: Phaser.GameObjects.Rectangle | null = null;
+  private dashReadyText!: Phaser.GameObjects.Text;
+  private bossFillGfx: Phaser.GameObjects.Graphics | null = null;
+  private bossPhaseText: Phaser.GameObjects.Text | null = null;
+  private bossGhostRatio = 1;
+  private bossPhase2Triggered = false;
+  private bossMinions: Enemy[] = [];
+  private indicatorGfx!: Phaser.GameObjects.Graphics;
+  private victoryAnimating = false;
+  private victoryTimer: Phaser.Time.TimerEvent | null = null;
   private restartKey!: Phaser.Input.Keyboard.Key;
 
   constructor() {
@@ -57,26 +68,47 @@ export class GameScene extends Phaser.Scene {
     this.transitioning = false;
     this.shardsEarned = data?.shardsEarned ?? 0;
     this.roomConfig = generateRoom(roomIndex, 6);
+    const roomW = this.roomConfig.width;
+    const roomH = this.roomConfig.height;
 
-    this.physics.world.setBounds(0, 0, ROOM_WIDTH, ROOM_HEIGHT);
+    this.physics.world.setBounds(0, 0, roomW, roomH);
 
     // Tiled floor
-    this.add.tileSprite(
-      ROOM_WIDTH / 2,
-      ROOM_HEIGHT / 2,
-      ROOM_WIDTH,
-      ROOM_HEIGHT,
-      TEXTURE_KEYS.FLOOR_TILE
-    );
+    this.add.tileSprite(roomW / 2, roomH / 2, roomW, roomH, this.roomConfig.floorKey);
+
+    // Themed light pools / spotlights
+    for (const d of this.roomConfig.glows) {
+      this.add
+        .image(d.x, d.y, TEXTURE_KEYS.DECOR_GLOW)
+        .setTint(d.tint)
+        .setAlpha(d.alpha)
+        .setScale(d.scale)
+        .setBlendMode(Phaser.BlendModes.ADD);
+    }
+
+    // Ambient drifting sparkles (theme-colored dust)
+    this.add.particles(0, 0, TEXTURE_KEYS.PARTICLE, {
+      x: { min: 32, max: roomW - 32 },
+      y: { min: 32, max: roomH - 32 },
+      speedX: { min: -6, max: 6 },
+      speedY: { min: -16, max: -4 },
+      scale: { start: 0.48, end: 0 },
+      alpha: { start: 0.35, end: 0 },
+      rotate: { min: 0, max: 360 },
+      lifespan: { min: 2200, max: 3600 },
+      frequency: 260,
+      tint: this.roomConfig.ambientTint,
+      blendMode: 'ADD'
+    });
 
     // Walls & Obstacles
     this.walls = this.physics.add.staticGroup();
     this.buildRoomWalls();
-    this.buildRoomPillars(this.roomConfig.pillars);
+    this.buildRoomObstacles(this.roomConfig.obstacles);
 
     // Exit door (locked until room cleared)
     this.exitDoor = this.physics.add.staticSprite(
-      ROOM_WIDTH / 2,
+      roomW / 2,
       TILE_SIZE + 12,
       TEXTURE_KEYS.EXIT_DOOR
     );
@@ -86,9 +118,11 @@ export class GameScene extends Phaser.Scene {
     // Particle emitter
     this.particles = this.add.particles(0, 0, TEXTURE_KEYS.PARTICLE, {
       speed: { min: 60, max: 200 },
-      scale: { start: 1, end: 0 },
+      scale: { start: 1.12, end: 0 },
+      rotate: { min: 0, max: 360 },
       alpha: { start: 1, end: 0 },
-      lifespan: 300,
+      lifespan: 320,
+      blendMode: 'ADD',
       emitting: false
     });
     this.particles.setDepth(50);
@@ -107,18 +141,34 @@ export class GameScene extends Phaser.Scene {
     });
 
     // Player spawns near bottom center
-    this.player = new Player(this, ROOM_WIDTH / 2, ROOM_HEIGHT - 90, this.bullets, stats);
+    this.player = new Player(this, roomW / 2, roomH - 90, this.bullets, stats);
 
     // Enemies or Boss
     this.enemies = this.physics.add.group();
     this.boss = null;
+    this.bossPhase2Triggered = false;
+    this.bossMinions = [];
+    this.victoryAnimating = false;
+    this.victoryTimer = null;
     if (this.roomConfig.roomIndex >= this.roomConfig.totalRooms) {
-      this.boss = new Boss(this, ROOM_WIDTH / 2, 180, this.enemyBullets);
+      this.boss = new Boss(this, roomW / 2, roomH * 0.26, this.enemyBullets);
       this.physics.add.collider(this.boss, this.walls);
       this.physics.add.overlap(this.bullets, this.boss, (bossObj, bulletObj) => {
         const bullet = bulletObj as Projectile;
         const boss = bossObj as Boss;
         if (!bullet.active || !boss.active) return;
+        if (boss.isInvulnerable()) {
+          // Shielded during the phase-two summon channel.
+          if (bullet.pierceRemaining > 0) {
+            bullet.pierceRemaining -= 1;
+          } else {
+            bullet.deactivate();
+          }
+          audioSynth.playHit();
+          this.particles.setParticleTint(0xfef3c7);
+          this.particles.explode(4, bullet.x, bullet.y);
+          return;
+        }
         const killed = boss.takeDamage(bullet.damage);
         if (bullet.pierceRemaining > 0) {
           bullet.pierceRemaining -= 1;
@@ -127,13 +177,19 @@ export class GameScene extends Phaser.Scene {
         }
         if (killed) {
           audioSynth.playEnemyDeath();
-          this.particles.setParticleTint(0xf43f5e);
-          this.particles.explode(36, boss.x, boss.y);
+          this.particles.setParticleTint(0xf472b6);
+          this.particles.explode(42, boss.x, boss.y);
           this.cameras.main.shake(260, 0.015);
           boss.destroy();
           this.boss = null;
           this.shardsEarned += 25;
-          this.onRoomCleared();
+          // Victory requires BOTH the boss and her summoned Uika to be defeated.
+          const minionAlive = this.bossMinions.some((m) => m.active);
+          if (minionAlive) {
+            this.statusText.setText('若麦已倒下！击败初华后通关！');
+          } else {
+            this.onRoomCleared();
+          }
         } else {
           audioSynth.playHit();
           this.particles.setParticleTint(0xfda4af);
@@ -181,7 +237,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     // Camera
-    this.cameras.main.setBounds(0, 0, ROOM_WIDTH, ROOM_HEIGHT);
+    this.cameras.main.setBounds(0, 0, roomW, roomH);
     this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
 
     this.restartKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.R);
@@ -190,7 +246,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   public update(time: number): void {
-    if (this.transitioning) return;
+    if (this.transitioning) {
+      if (this.victoryAnimating && this.player.active) {
+        this.player.updateVictory(time);
+      }
+      return;
+    }
 
     if (this.player.stats.hp > 0) {
       this.player.updatePlayer(time);
@@ -205,6 +266,10 @@ export class GameScene extends Phaser.Scene {
 
     if (this.boss && this.boss.active) {
       this.boss.updateAI(time, this.player.x, this.player.y);
+      if (!this.bossPhase2Triggered && this.boss.isPhaseTwo()) {
+        this.bossPhase2Triggered = true;
+        this.handleBossPhaseTwo();
+      }
     }
 
     if (Phaser.Input.Keyboard.JustDown(this.restartKey)) {
@@ -218,6 +283,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updateHud(time);
+    this.updateIndicators(time);
   }
 
   private handleBulletHitEnemy(bullet: Projectile, enemy: Enemy): void {
@@ -239,17 +305,18 @@ export class GameScene extends Phaser.Scene {
       audioSynth.playEnemyDeath();
       this.particles.setParticleTint(
         enemy.enemyType === 'chaser'
-          ? 0xf97316
+          ? 0x86efac
           : enemy.enemyType === 'shooter'
-            ? 0xa855f7
-            : 0xeab308
+            ? 0xfde047
+            : 0x94a3b8
       );
-      this.particles.explode(14, enemy.x, enemy.y);
+      this.particles.explode(16, enemy.x, enemy.y);
       this.cameras.main.shake(90, 0.005);
       enemy.destroy();
       this.shardsEarned += 2;
 
-      if (this.enemies.countActive(true) === 0) {
+      // In the boss room, clearing summoned minions must never end the run.
+      if (this.enemies.countActive(true) === 0 && !this.boss) {
         this.onRoomCleared();
       }
     } else {
@@ -270,7 +337,27 @@ export class GameScene extends Phaser.Scene {
 
     this.exitDoor.setVisible(true);
     this.exitDoor.setActive(true);
-    this.statusText.setText('房间已清空！请进入上方绿色传送门');
+    this.exitDoor.setDepth(2);
+
+    // Gilded rose glow matching the portal's look
+    const doorGlow = this.add
+      .image(this.exitDoor.x, this.exitDoor.y, TEXTURE_KEYS.DECOR_GLOW)
+      .setTint(0xf9a8d4)
+      .setAlpha(0.5)
+      .setScale(1.5)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(1);
+    this.tweens.add({
+      targets: doorGlow,
+      alpha: 0.25,
+      scale: 1.85,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+
+    this.statusText.setText('房间已清空！请前往上方的鎏金玫瑰传送门');
   }
 
   private handleEnterExitDoor(): void {
@@ -302,14 +389,16 @@ export class GameScene extends Phaser.Scene {
     this.particles.explode(12, this.player.x, this.player.y);
 
     if (this.player.stats.hp <= 0) {
-      this.player.setVisible(false);
-      (this.player.body as Phaser.Physics.Arcade.Body).setVelocity(0, 0);
+      this.particles.setParticleTint(0x7dd3fc);
+      this.particles.explode(26, this.player.x, this.player.y);
+      this.player.playDeath();
       this.finishRun(false);
     }
   }
 
   private finishRun(victory: boolean): void {
     this.transitioning = true;
+    this.indicatorGfx.clear();
     const save = loadSave();
     save.shards += this.shardsEarned;
     save.bestRoom = Math.max(save.bestRoom, this.roomConfig.roomIndex);
@@ -318,150 +407,576 @@ export class GameScene extends Phaser.Scene {
     }
     writeSave(save);
 
-    this.time.delayedCall(700, () => {
-      this.scene.start('GameOverScene', {
-        victory,
-        roomReached: this.roomConfig.roomIndex,
-        totalRooms: this.roomConfig.totalRooms,
-        shardsEarned: this.shardsEarned
+    if (victory) {
+      // Victory celebration: Sakiko hops happily in place, then results screen.
+      this.victoryAnimating = true;
+      this.doorUnlocked = true;
+      this.statusText.setText('假面舞会圆满落幕！');
+      for (const child of this.enemyBullets.getChildren()) {
+        (child as EnemyProjectile).deactivate();
+      }
+      this.player.playVictory();
+      audioSynth.playUpgradePick();
+      this.spawnVictorySparkles();
+      this.victoryTimer = this.time.addEvent({
+        delay: 320,
+        loop: true,
+        callback: () => {
+          if (this.player.active) {
+            this.spawnVictorySparkles();
+          }
+        }
       });
-    });
+      this.time.delayedCall(3200, () => {
+        this.victoryTimer?.remove(false);
+        this.victoryTimer = null;
+        this.scene.start('GameOverScene', {
+          victory,
+          roomReached: this.roomConfig.roomIndex,
+          totalRooms: this.roomConfig.totalRooms,
+          shardsEarned: this.shardsEarned
+        });
+      });
+    } else {
+      this.time.delayedCall(700, () => {
+        this.scene.start('GameOverScene', {
+          victory,
+          roomReached: this.roomConfig.roomIndex,
+          totalRooms: this.roomConfig.totalRooms,
+          shardsEarned: this.shardsEarned
+        });
+      });
+    }
+  }
+
+  private spawnVictorySparkles(): void {
+    const colors = [0xfde68a, 0xf9a8d4, 0x67e8f9, 0xfdf3dc];
+    this.particles.setParticleTint(Phaser.Utils.Array.GetRandom(colors));
+    this.particles.explode(10, this.player.x + Phaser.Math.Between(-24, 24), this.player.y - 12);
+    spawnPulseRing(
+      this,
+      this.player.x,
+      this.player.y,
+      0xfde68a,
+      14,
+      52,
+      420,
+      45
+    );
+  }
+
+  /** Draws edge arrows pointing to off-screen enemies and the unlocked exit portal. */
+  private updateIndicators(time: number): void {
+    const g = this.indicatorGfx;
+    g.clear();
+    const view = this.cameras.main.worldView;
+    const margin = 28;
+    const cx = VIEW_WIDTH / 2;
+    const cy = VIEW_HEIGHT / 2;
+    const pulse = 0.75 + 0.25 * Math.sin(time / 170);
+
+    const drawArrow = (worldX: number, worldY: number, color: number, size: number) => {
+      if (worldX > view.x + margin && worldX < view.right - margin && worldY > view.y + margin && worldY < view.bottom - margin) {
+        return;
+      }
+      const sx = worldX - view.x;
+      const sy = worldY - view.y;
+      const dx = sx - cx;
+      const dy = sy - cy;
+      if (dx === 0 && dy === 0) return;
+      const ang = Math.atan2(dy, dx);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const halfW = cx - 40;
+      const halfH = cy - 40;
+      const tX = Math.abs(cos) > 0.0001 ? halfW / Math.abs(cos) : Number.MAX_VALUE;
+      const tY = Math.abs(sin) > 0.0001 ? halfH / Math.abs(sin) : Number.MAX_VALUE;
+      const dist = Math.min(tX, tY);
+      const px = cx + cos * dist;
+      const py = cy + sin * dist;
+
+      const arrow = (s: number, c: number, alpha: number) => {
+        const perpX = -sin;
+        const perpY = cos;
+        const tipX = px + cos * s * 0.95;
+        const tipY = py + sin * s * 0.95;
+        const baseX = px - cos * s * 0.55;
+        const baseY = py - sin * s * 0.55;
+        g.fillStyle(c, alpha);
+        g.fillTriangle(
+          tipX,
+          tipY,
+          baseX + perpX * s * 0.72,
+          baseY + perpY * s * 0.72,
+          baseX - perpX * s * 0.72,
+          baseY - perpY * s * 0.72
+        );
+      };
+      arrow(size + 3, 0x1a0712, 0.85 * pulse);
+      arrow(size, color, pulse);
+    };
+
+    for (const child of this.enemies.getChildren()) {
+      const enemy = child as Enemy;
+      if (!enemy.active) continue;
+      drawArrow(enemy.x, enemy.y, 0xfda4af, 11);
+    }
+    if (this.boss && this.boss.active) {
+      drawArrow(this.boss.x, this.boss.y, 0xf43f5e, 15);
+    }
+    if (this.doorUnlocked && this.roomConfig.roomIndex < this.roomConfig.totalRooms) {
+      drawArrow(this.exitDoor.x, this.exitDoor.y, 0xf0c36a, 13);
+    }
   }
 
   private buildRoomWalls(): void {
-    const cols = ROOM_WIDTH / TILE_SIZE;
-    const rows = ROOM_HEIGHT / TILE_SIZE;
+    const roomW = this.roomConfig.width;
+    const roomH = this.roomConfig.height;
+    const wallKey = this.roomConfig.wallKey;
+    const cols = roomW / TILE_SIZE;
+    const rows = roomH / TILE_SIZE;
 
     for (let c = 0; c < cols; c++) {
-      this.walls.create(c * TILE_SIZE + TILE_SIZE / 2, TILE_SIZE / 2, TEXTURE_KEYS.WALL_TILE);
-      this.walls.create(
-        c * TILE_SIZE + TILE_SIZE / 2,
-        ROOM_HEIGHT - TILE_SIZE / 2,
-        TEXTURE_KEYS.WALL_TILE
-      );
+      this.walls.create(c * TILE_SIZE + TILE_SIZE / 2, TILE_SIZE / 2, wallKey);
+      this.walls.create(c * TILE_SIZE + TILE_SIZE / 2, roomH - TILE_SIZE / 2, wallKey);
     }
 
     for (let r = 1; r < rows - 1; r++) {
-      this.walls.create(TILE_SIZE / 2, r * TILE_SIZE + TILE_SIZE / 2, TEXTURE_KEYS.WALL_TILE);
-      this.walls.create(
-        ROOM_WIDTH - TILE_SIZE / 2,
-        r * TILE_SIZE + TILE_SIZE / 2,
-        TEXTURE_KEYS.WALL_TILE
-      );
+      this.walls.create(TILE_SIZE / 2, r * TILE_SIZE + TILE_SIZE / 2, wallKey);
+      this.walls.create(roomW - TILE_SIZE / 2, r * TILE_SIZE + TILE_SIZE / 2, wallKey);
     }
   }
 
-  private buildRoomPillars(pillars: Array<{ x: number; y: number }>): void {
-    for (const pos of pillars) {
-      this.walls.create(pos.x, pos.y, TEXTURE_KEYS.PILLAR);
+  private buildRoomObstacles(obstacles: ObstacleDef[]): void {
+    for (const ob of obstacles) {
+      const sprite = this.walls.create(ob.x, ob.y, ob.key) as Phaser.Physics.Arcade.Sprite;
+      if (ob.scale && ob.scale !== 1) {
+        sprite.setScale(ob.scale);
+        sprite.refreshBody();
+      }
     }
   }
 
   private createHud(): void {
-    this.hpText = this.add
-      .text(16, 14, '', {
-        fontSize: '16px',
-        color: '#e2e8f0',
+    const font = '"Microsoft YaHei", "PingFang SC", sans-serif';
+    this.hpSignature = '';
+    this.indicatorGfx = this.add.graphics().setScrollFactor(0).setDepth(95);
+
+    // --- Main status card (top-left) ---
+    const panel = this.add.graphics().setScrollFactor(0).setDepth(100);
+    panel.fillStyle(0x160812, 0.88);
+    panel.fillRoundedRect(12, 10, 272, 104, 12);
+    panel.lineStyle(2, 0xf0c36a, 0.9);
+    panel.strokeRoundedRect(12, 10, 272, 104, 12);
+    panel.lineStyle(1, 0x8a2c4e, 0.95);
+    panel.strokeRoundedRect(16, 14, 264, 96, 9);
+    panel.lineStyle(1, 0xf0c36a, 0.25);
+    panel.lineBetween(24, 45, 272, 45);
+    // small corner ornaments
+    panel.fillStyle(0xf0c36a, 0.9);
+    panel.fillPoints(
+      [
+        { x: 20, y: 18 },
+        { x: 23, y: 21 },
+        { x: 20, y: 24 },
+        { x: 17, y: 21 }
+      ],
+      true
+    );
+    panel.fillPoints(
+      [
+        { x: 276, y: 104 },
+        { x: 279, y: 107 },
+        { x: 276, y: 110 },
+        { x: 273, y: 107 }
+      ],
+      true
+    );
+
+    this.add
+      .text(26, 18, '祥子', {
+        fontSize: '18px',
+        fontFamily: font,
+        color: '#f0c36a',
         fontStyle: 'bold'
       })
+      .setShadow(0, 1, '#000000', 2, false, true)
       .setScrollFactor(0)
-      .setDepth(100);
+      .setDepth(101);
 
     this.roomText = this.add
-      .text(16, 62, `房间: ${this.roomConfig.roomIndex} / ${this.roomConfig.totalRooms}`, {
-        fontSize: '14px',
-        color: '#38bdf8',
+      .text(272, 23, `房间 ${this.roomConfig.roomIndex} / ${this.roomConfig.totalRooms}`, {
+        fontSize: '13px',
+        fontFamily: font,
+        color: '#f9a8d4',
         fontStyle: 'bold'
       })
+      .setOrigin(1, 0)
       .setScrollFactor(0)
-      .setDepth(100);
+      .setDepth(101);
+
+    // HP row: label + numeric + gem hearts
+    this.hpText = this.add
+      .text(26, 61, '', {
+        fontSize: '12px',
+        fontFamily: font,
+        color: '#f5d7c2',
+        fontStyle: 'bold'
+      })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(101);
+
+    this.hpHearts = this.add.graphics().setScrollFactor(0).setDepth(101);
+
+    // Stamina / dash row
+    this.add
+      .text(26, 90, '精力', {
+        fontSize: '12px',
+        fontFamily: font,
+        color: '#f0c36a',
+        fontStyle: 'bold'
+      })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(101);
+
+    const barGfx = this.add.graphics().setScrollFactor(0).setDepth(100);
+    barGfx.fillStyle(0x2a1020, 1);
+    barGfx.fillRoundedRect(62, 85, 156, 10, 5);
+    barGfx.lineStyle(1, 0xb08a4a, 0.85);
+    barGfx.strokeRoundedRect(62, 85, 156, 10, 5);
+
+    this.dashBarFill = this.add
+      .rectangle(65, 90, 150, 6, 0xf0c36a)
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(101);
+
+    this.dashReadyText = this.add
+      .text(272, 90, '', {
+        fontSize: '11px',
+        fontFamily: font,
+        fontStyle: 'bold',
+        color: '#f0c36a'
+      })
+      .setOrigin(1, 0.5)
+      .setScrollFactor(0)
+      .setDepth(101);
+
+    // --- Enemy count chip (top-right) ---
+    const chip = this.add.graphics().setScrollFactor(0).setDepth(100);
+    chip.fillStyle(0x160812, 0.88);
+    chip.fillRoundedRect(VIEW_WIDTH - 132, 12, 120, 32, 9);
+    chip.lineStyle(1.5, 0xf0c36a, 0.85);
+    chip.strokeRoundedRect(VIEW_WIDTH - 132, 12, 120, 32, 9);
 
     this.enemyCountText = this.add
-      .text(16, 82, '', {
+      .text(VIEW_WIDTH - 72, 28, '', {
         fontSize: '14px',
-        color: '#f87171',
+        fontFamily: font,
+        color: '#fda4af',
         fontStyle: 'bold'
       })
+      .setOrigin(0.5)
       .setScrollFactor(0)
-      .setDepth(100);
+      .setDepth(101);
 
+    // --- Chapter title pinned to the very top center ---
+    this.add
+      .text(VIEW_WIDTH / 2, 1, `${this.roomConfig.chapterTitle}  ·  ${this.roomConfig.chapterSubtitle}`, {
+        fontSize: '13px',
+        fontFamily: font,
+        color: '#fde68a',
+        fontStyle: 'bold',
+        stroke: '#2a0a18',
+        strokeThickness: 3
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(102);
+
+    // --- Center notification ---
     this.statusText = this.add
-      .text(ROOM_WIDTH / 2, 56, '', {
+      .text(VIEW_WIDTH / 2, 114, '', {
         fontSize: '18px',
-        color: '#fde047',
-        fontStyle: 'bold'
+        fontFamily: font,
+        color: '#fde68a',
+        fontStyle: 'bold',
+        stroke: '#2a0a18',
+        strokeThickness: 4
       })
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
       .setDepth(100);
 
+    // --- Controls hint (bottom center) ---
     this.add
-      .text(16, 38, '冲刺', {
+      .text(VIEW_WIDTH / 2, VIEW_HEIGHT - 12, 'WASD 移动  ·  鼠标 瞄准/投掷  ·  空格 冲刺', {
         fontSize: '12px',
-        color: '#94a3b8'
+        fontFamily: font,
+        color: '#b891a6'
       })
-      .setScrollFactor(0)
-      .setDepth(100);
-
-    this.add
-      .rectangle(58, 45, 90, 8, 0x1e293b)
-      .setOrigin(0, 0.5)
-      .setScrollFactor(0)
-      .setDepth(100);
-
-    this.dashBarFill = this.add
-      .rectangle(58, 45, 90, 8, 0x22d3ee)
-      .setOrigin(0, 0.5)
-      .setScrollFactor(0)
-      .setDepth(101);
-
-    this.add
-      .text(ROOM_WIDTH - 16, 14, 'WASD: 移动 | 鼠标: 瞄准与射击 | 空格: 冲刺', {
-        fontSize: '13px',
-        color: '#94a3b8'
-      })
-      .setOrigin(1, 0)
+      .setOrigin(0.5, 1)
+      .setShadow(0, 1, '#000000', 2, false, true)
       .setScrollFactor(0)
       .setDepth(100);
 
     if (this.boss) {
+      // Epic gothic boss HP banner
+      const frame = this.add.graphics().setScrollFactor(0).setDepth(100);
+
+      // Flared side wings
+      frame.fillStyle(0xf0c36a, 0.95);
+      frame.fillTriangle(276, 72, 254, 60, 262, 72);
+      frame.fillTriangle(276, 72, 254, 84, 262, 72);
+      frame.fillTriangle(684, 72, 706, 60, 698, 72);
+      frame.fillTriangle(684, 72, 706, 84, 698, 72);
+
+      // Dark backing plate + double gold/crimson border
+      frame.fillStyle(0x14060e, 0.94);
+      frame.fillRoundedRect(276, 52, 408, 40, 8);
+      frame.lineStyle(2, 0xf0c36a, 0.95);
+      frame.strokeRoundedRect(276, 52, 408, 40, 8);
+      frame.lineStyle(1, 0x8a2c4e, 0.95);
+      frame.strokeRoundedRect(281, 57, 398, 30, 5);
+
+      // Bar groove
+      frame.fillStyle(0x240b16, 1);
+      frame.fillRoundedRect(300, 64, 360, 16, 4);
+      frame.lineStyle(1, 0x5a1c33, 1);
+      frame.strokeRoundedRect(300, 64, 360, 16, 4);
+
+      // Crown diamond crest above the bar
+      frame.fillStyle(0xf0c36a, 0.95);
+      frame.fillPoints(
+        [
+          { x: 480, y: 44 },
+          { x: 486, y: 51 },
+          { x: 480, y: 58 },
+          { x: 474, y: 51 }
+        ],
+        true
+      );
+      frame.fillStyle(0xe11d48, 1);
+      frame.fillPoints(
+        [
+          { x: 480, y: 48 },
+          { x: 483.5, y: 51 },
+          { x: 480, y: 54 },
+          { x: 476.5, y: 51 }
+        ],
+        true
+      );
+
+      // Side jewels flanking the groove
+      frame.fillStyle(0xf0c36a, 0.95);
+      frame.fillPoints(
+        [
+          { x: 291, y: 66 },
+          { x: 297, y: 72 },
+          { x: 291, y: 78 },
+          { x: 285, y: 72 }
+        ],
+        true
+      );
+      frame.fillPoints(
+        [
+          { x: 669, y: 66 },
+          { x: 675, y: 72 },
+          { x: 669, y: 78 },
+          { x: 663, y: 72 }
+        ],
+        true
+      );
+
       this.add
-        .text(ROOM_WIDTH / 2, 16, '猩红守望者', {
-          fontSize: '14px',
-          color: '#fda4af',
-          fontStyle: 'bold'
+        .text(VIEW_WIDTH / 2, 19, '若麦 · 猩红守望者', {
+          fontSize: '18px',
+          fontFamily: font,
+          color: '#f9a8d4',
+          fontStyle: 'bold',
+          stroke: '#2a0a18',
+          strokeThickness: 4
         })
         .setOrigin(0.5, 0)
         .setScrollFactor(0)
-        .setDepth(100);
+        .setDepth(102);
 
-      this.add
-        .rectangle(ROOM_WIDTH / 2, 38, 320, 10, 0x1e293b)
+      this.bossPhaseText = this.add
+        .text(VIEW_WIDTH / 2, 96, '', {
+          fontSize: '11px',
+          fontFamily: font,
+          color: '#f0c36a',
+          fontStyle: 'bold',
+          stroke: '#2a0a18',
+          strokeThickness: 2
+        })
+        .setOrigin(0.5, 0)
         .setScrollFactor(0)
-        .setDepth(100);
+        .setDepth(102);
 
-      this.bossBarFill = this.add
-        .rectangle(ROOM_WIDTH / 2 - 160, 38, 320, 10, 0xe11d48)
-        .setOrigin(0, 0.5)
-        .setScrollFactor(0)
-        .setDepth(101);
+      this.bossFillGfx = this.add.graphics().setScrollFactor(0).setDepth(101);
+      this.bossGhostRatio = 1;
     } else {
-      this.bossBarFill = null;
+      this.bossFillGfx = null;
+      this.bossPhaseText = null;
+    }
+  }
+
+  private handleBossPhaseTwo(): void {
+    if (!this.boss) return;
+    const roomW = this.roomConfig.width;
+    const roomH = this.roomConfig.height;
+
+    this.boss.playPhaseTwoIntro();
+    this.cameras.main.shake(340, 0.014);
+    this.particles.setParticleTint(0xf472b6);
+    this.particles.explode(34, this.boss.x, this.boss.y);
+    audioSynth.playDoorUnlock();
+
+    this.statusText.setText('第二阶段 · 初华降临中（若麦无敌）！');
+    this.time.delayedCall(2600, () => {
+      if (this.statusText.active && this.statusText.text.includes('第二阶段')) {
+        this.statusText.setText('');
+      }
+    });
+
+    // Summon Uika (kowtow barrage minion) beside the boss.
+    const minion = new Enemy(
+      this,
+      Phaser.Math.Clamp(this.boss.x - 160, 100, roomW - 100),
+      Phaser.Math.Clamp(this.boss.y + 80, 100, roomH - 100),
+      'shooter',
+      this.enemyBullets
+    );
+    minion.configureBossMinion(400);
+    this.enemies.add(minion);
+    this.bossMinions.push(minion);
+    this.particles.setParticleTint(0xfde047);
+    this.particles.explode(20, minion.x, minion.y);
+  }
+
+  private drawHeart(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    s: number,
+    color: number
+  ): void {
+    g.fillStyle(color, 1);
+    g.fillCircle(cx - s * 0.5, cy - s * 0.25, s * 0.58);
+    g.fillCircle(cx + s * 0.5, cy - s * 0.25, s * 0.58);
+    g.fillTriangle(
+      cx - s * 1.06,
+      cy + s * 0.02,
+      cx + s * 1.06,
+      cy + s * 0.02,
+      cx,
+      cy + s * 1.1
+    );
+    g.fillStyle(0xffffff, 0.35);
+    g.fillCircle(cx - s * 0.5, cy - s * 0.4, s * 0.2);
+  }
+
+  private redrawHp(): void {
+    const g = this.hpHearts;
+    g.clear();
+    const { hp, maxHp } = this.player.stats;
+    const startX = 108;
+    const cy = 61;
+    const usable = 272 - startX - 4;
+    const step = Math.min(13, usable / Math.max(1, maxHp));
+    const s = Math.min(5.2, step / 2.4);
+    for (let i = 0; i < maxHp; i++) {
+      const cx = startX + 6 + i * step;
+      const filled = i < hp;
+      this.drawHeart(g, cx, cy, s, filled ? 0xf43f5e : 0x3c1a2c);
     }
   }
 
   private updateHud(time: number): void {
-    this.hpText.setText(`生命: ${this.player.stats.hp} / ${this.player.stats.maxHp}`);
-    this.roomText.setText(`房间: ${this.roomConfig.roomIndex} / ${this.roomConfig.totalRooms}`);
-    const activeCount = this.enemies.countActive(true) + (this.boss && this.boss.active ? 1 : 0);
-    this.enemyCountText.setText(`敌人: ${activeCount}`);
-    const progress = this.player.getDashCooldownProgress(time);
-    this.dashBarFill.width = 90 * progress;
-    this.dashBarFill.fillColor = progress >= 1 ? 0x22d3ee : 0x475569;
+    const { hp, maxHp } = this.player.stats;
+    this.hpText.setText(`生命 ${hp}/${maxHp}`);
+    const signature = `${hp}/${maxHp}`;
+    if (signature !== this.hpSignature) {
+      this.hpSignature = signature;
+      this.redrawHp();
+    }
 
-    if (this.bossBarFill) {
-      const ratio = this.boss ? Phaser.Math.Clamp(this.boss.hp / this.boss.maxHp, 0, 1) : 0;
-      this.bossBarFill.width = 320 * ratio;
+    this.roomText.setText(`房间 ${this.roomConfig.roomIndex} / ${this.roomConfig.totalRooms}`);
+    const activeCount = this.enemies.countActive(true) + (this.boss && this.boss.active ? 1 : 0);
+    this.enemyCountText.setText(`敌人 ${activeCount}`);
+
+    const progress = this.player.getDashCooldownProgress(time);
+    const ready = progress >= 1;
+    this.dashBarFill.width = 150 * progress;
+    this.dashBarFill.fillColor = ready ? 0xf0c36a : 0x9d3b5c;
+    this.dashBarFill.setAlpha(ready ? 0.8 + 0.2 * Math.sin(time / 180) : 0.85);
+    this.dashReadyText.setText(ready ? '就绪' : `${Math.round(progress * 100)}%`);
+    this.dashReadyText.setColor(ready ? '#f0c36a' : '#9a7a8c');
+
+    if (this.bossFillGfx) {
+      const g = this.bossFillGfx;
+      g.clear();
+      if (this.boss) {
+        const boss = this.boss;
+        const ratio = Phaser.Math.Clamp(boss.hp / boss.maxHp, 0, 1);
+        this.bossGhostRatio += (ratio - this.bossGhostRatio) * 0.045;
+        if (Math.abs(ratio - this.bossGhostRatio) < 0.002) {
+          this.bossGhostRatio = ratio;
+        }
+        const bx = 302;
+        const by = 66;
+        const bw = 356;
+        const bh = 12;
+        const ghostW = bw * this.bossGhostRatio;
+        if (ghostW > 0) {
+          g.fillStyle(0xfde68a, 0.55);
+          g.fillRect(bx, by, ghostW, bh);
+        }
+        const w = bw * ratio;
+        const p2 = boss.isPhaseTwo();
+        if (w > 0) {
+          g.fillStyle(p2 ? 0xf43f5e : 0xd91c4a, 1);
+          g.fillRect(bx, by, w, bh);
+          g.fillStyle(0xff9aad, 0.55);
+          g.fillRect(bx, by, w, 3);
+          g.fillStyle(0x6e0d24, 0.55);
+          g.fillRect(bx, by + 9, w, 3);
+          if (p2) {
+            g.fillStyle(0xffd6e0, 0.1 + 0.08 * Math.sin(time / 150));
+            g.fillRect(bx, by, w, bh);
+          }
+          if (ratio < 0.25) {
+            g.fillStyle(0xffffff, 0.08 + 0.1 * Math.sin(time / 80));
+            g.fillRect(bx, by, w, bh);
+          }
+          g.fillStyle(0xfff1f5, 0.95);
+          g.fillRect(bx + Math.max(0, w - 2), by, 2, bh);
+        }
+        // Segment notches
+        g.fillStyle(0x240b16, 0.55);
+        for (let i = 1; i < 10; i++) {
+          if (i === 5) continue;
+          g.fillRect(Math.round(bx + (bw * i) / 10), by, 1, bh);
+        }
+        // Halfway phase-two threshold marker
+        g.lineStyle(2, p2 ? 0xffd6e0 : 0xfde68a, 0.9);
+        g.lineBetween(480, by - 2, 480, by + bh + 2);
+
+        if (this.bossPhaseText) {
+          if (p2) {
+            this.bossPhaseText.setText('第二阶段  ·  猩红觉醒');
+            this.bossPhaseText.setColor('#fb7185');
+          } else {
+            this.bossPhaseText.setText('第一阶段  ·  假面舞会');
+            this.bossPhaseText.setColor('#f0c36a');
+          }
+        }
+      } else if (this.bossPhaseText) {
+        this.bossPhaseText.setText('');
+      }
     }
   }
 }

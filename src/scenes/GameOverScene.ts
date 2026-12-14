@@ -17,7 +17,7 @@ export class GameOverScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const save = loadSave();
 
-    this.add.rectangle(width / 2, height / 2, width, height, 0x0b0d14, 0.94);
+    this.add.rectangle(width / 2, height / 2, width, height, 0x12060e, 0.94);
 
     this.add
       .text(width / 2, 130, data.victory ? '地牢通关！' : '冒险结束', {

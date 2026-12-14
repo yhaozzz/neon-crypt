@@ -10,10 +10,10 @@ const config: Phaser.Types.Core.GameConfig = {
   width: 960,
   height: 640,
   parent: 'game-container',
-  backgroundColor: '#0b0d14',
-  pixelArt: false,
+  backgroundColor: '#12060e',
   render: {
-    antialias: true,
+    pixelArt: true,
+    antialias: false,
     roundPixels: true
   },
   physics: {
