@@ -10,10 +10,57 @@ import { DEFAULT_PLAYER_STATS, PlayerStats } from '../types/game';
 import { UpgradeOption } from '../systems/UpgradeSystem';
 import { loadSave, loadSettings, writeSave } from '../systems/SaveSystem';
 import { spawnPulseRing } from '../systems/Animations';
+import { STORY_ACTS } from '../systems/StoryData';
 
 const VIEW_WIDTH = 960;
 const VIEW_HEIGHT = 640;
 const TILE_SIZE = 32;
+
+const STORY_CHAR_TEX: Record<string, string> = {
+  '祥子': TEXTURE_KEYS.PLAYER,
+  '初华': TEXTURE_KEYS.ENEMY_SHOOTER,
+  '睦': TEXTURE_KEYS.ENEMY_CHASER,
+  '若麦': TEXTURE_KEYS.BOSS,
+  '海铃': TEXTURE_KEYS.ENEMY_DASHER,
+  Mortis: TEXTURE_KEYS.ENEMY_CHASER
+};
+
+interface StoryCastDef {
+  name: string;
+  x: number;
+  scale: number;
+  flip?: boolean;
+  tint?: number;
+  alpha?: number;
+}
+
+const STORY_CASTS: StoryCastDef[][] = [
+  [
+    { name: '初华', x: 168, scale: 4 },
+    { name: '睦', x: 324, scale: 4 },
+    { name: '祥子', x: 480, scale: 4 },
+    { name: '海铃', x: 636, scale: 4 },
+    { name: '若麦', x: 792, scale: 4 }
+  ],
+  [
+    { name: '初华', x: 320, scale: 5 },
+    { name: '祥子', x: 650, scale: 5, flip: true }
+  ],
+  [
+    { name: '睦', x: 420, scale: 5 },
+    { name: 'Mortis', x: 560, scale: 5, flip: true, tint: 0x5a2a46, alpha: 0.55 }
+  ],
+  [
+    { name: '若麦', x: 480, scale: 5 }
+  ],
+  [
+    { name: '海铃', x: 480, scale: 5 }
+  ],
+  [
+    { name: '祥子', x: 320, scale: 5 },
+    { name: '若麦', x: 650, scale: 5, flip: true }
+  ]
+];
 
 export interface GameSceneData {
   roomIndex?: number;
@@ -48,6 +95,10 @@ export class GameScene extends Phaser.Scene {
   private bossPhaseText: Phaser.GameObjects.Text | null = null;
   private bossGhostRatio = 1;
   private screenShakeEnabled = true;
+  private storyActive = false;
+  private storyLayer: Phaser.GameObjects.Container | null = null;
+  private storyTimers: Phaser.Time.TimerEvent[] = [];
+  private storySkipKey!: Phaser.Input.Keyboard.Key;
   private bossPhase2Triggered = false;
   private bossMinions: Enemy[] = [];
   private indicatorGfx!: Phaser.GameObjects.Graphics;
@@ -152,6 +203,9 @@ export class GameScene extends Phaser.Scene {
     this.bossMinions = [];
     this.victoryAnimating = false;
     this.victoryTimer = null;
+    this.storyActive = false;
+    this.storyLayer = null;
+    this.storyTimers = [];
     if (this.roomConfig.roomIndex >= this.roomConfig.totalRooms) {
       this.boss = new Boss(this, roomW / 2, roomH * 0.26, this.enemyBullets);
       this.physics.add.collider(this.boss, this.walls);
@@ -254,12 +308,21 @@ export class GameScene extends Phaser.Scene {
       shardsEarned: this.shardsEarned
     };
     writeSave(save);
+
+    // Act story prologue before gameplay begins.
+    this.showActStory();
   }
 
   public update(time: number): void {
     if (this.transitioning) {
       if (this.victoryAnimating && this.player.active) {
         this.player.updateVictory(time);
+      }
+      return;
+    }
+    if (this.storyActive) {
+      if (Phaser.Input.Keyboard.JustDown(this.storySkipKey)) {
+        this.finishStory();
       }
       return;
     }
@@ -458,6 +521,397 @@ export class GameScene extends Phaser.Scene {
           totalRooms: this.roomConfig.totalRooms,
           shardsEarned: this.shardsEarned
         });
+      });
+    }
+  }
+
+  private drawStoryStage(layer: Phaser.GameObjects.Container, actIndex: number): void {
+    const W = VIEW_WIDTH;
+    const H = VIEW_HEIGHT;
+    const g = this.add.graphics();
+    const addGlow = (x: number, y: number, tint: number, scale: number, alpha: number) => {
+      layer.add(
+        this.add
+          .image(x, y, TEXTURE_KEYS.DECOR_GLOW)
+          .setTint(tint)
+          .setAlpha(alpha)
+          .setScale(scale)
+          .setBlendMode(Phaser.BlendModes.ADD)
+      );
+    };
+
+    switch (actIndex) {
+      case 1: {
+        // Ballroom: checker floor, chandelier dots
+        g.fillStyle(0x1a0914, 1);
+        g.fillRect(0, 0, W, H);
+        for (let ty = 0; ty < 2; ty++) {
+          for (let tx = 0; tx < 12; tx++) {
+            g.fillStyle((tx + ty) % 2 === 0 ? 0x2a1020 : 0x200c18, 1);
+            g.fillRect(tx * 80, 310 + ty * 64, 80, 64);
+          }
+        }
+        g.lineStyle(2, 0xf0c36a, 0.28);
+        g.lineBetween(0, 310, W, 310);
+        g.fillStyle(0xf6d9a8, 0.85);
+        for (const dx of [180, 320, 480, 640, 780]) {
+          g.fillRect(dx, 76, 4, 12);
+          g.fillRect(dx - 5, 90, 14, 6);
+        }
+        addGlow(480, 150, 0xf6d9a8, 4.4, 0.28);
+        break;
+      }
+      case 2: {
+        // Seaside island: crescent moon, waves
+        g.fillStyle(0x0a1c2b, 1);
+        g.fillRect(0, 0, W, H);
+        g.fillStyle(0x0e3446, 1);
+        g.fillRect(0, 310, W, 130);
+        g.fillStyle(0xfef3c7, 0.95);
+        g.fillCircle(810, 112, 30);
+        g.fillStyle(0x0a1c2b, 1);
+        g.fillCircle(796, 102, 27);
+        addGlow(810, 112, 0xfef3c7, 2.4, 0.28);
+        addGlow(480, 330, 0x67e8f9, 4.4, 0.18);
+        g.lineStyle(2, 0x3b8ea5, 0.65);
+        for (let row = 0; row < 4; row++) {
+          const yy = 328 + row * 26;
+          for (let x = 26; x < W - 60; x += 72) {
+            g.beginPath();
+            g.moveTo(x, yy);
+            g.lineTo(x + 16, yy - 5);
+            g.lineTo(x + 32, yy);
+            g.lineTo(x + 48, yy - 5);
+            g.strokePath();
+          }
+        }
+        g.fillStyle(0xffffff, 0.65);
+        for (const [sx, sy] of [
+          [120, 90],
+          [260, 140],
+          [500, 110],
+          [650, 180],
+          [880, 200]
+        ]) {
+          g.fillRect(sx, sy, 3, 3);
+        }
+        break;
+      }
+      case 3: {
+        // Theatre: red curtains, gold valance, stage floor
+        g.fillStyle(0x1a0a12, 1);
+        g.fillRect(0, 0, W, H);
+        g.fillStyle(0x3a211a, 1);
+        g.fillRect(0, 320, W, 120);
+        g.lineStyle(1, 0x220f0c, 0.85);
+        for (let x = 0; x <= W; x += 60) {
+          g.lineBetween(x, 320, x, 440);
+        }
+        g.fillStyle(0x5c1428, 1);
+        g.fillRect(0, 0, 140, H);
+        g.fillRect(W - 140, 0, 140, H);
+        g.fillStyle(0x7a1f3d, 0.75);
+        for (let i = 0; i < 4; i++) {
+          g.fillRect(14 + i * 32, 0, 10, H);
+          g.fillRect(W - 140 + 14 + i * 32, 0, 10, H);
+        }
+        g.fillStyle(0xc9a45c, 1);
+        g.fillRect(0, 0, W, 24);
+        g.fillStyle(0x8a2c4e, 1);
+        for (let x = 0; x < W; x += 48) {
+          g.fillTriangle(x, 24, x + 48, 24, x + 24, 44);
+        }
+        addGlow(480, 200, 0xfde68a, 4.8, 0.28);
+        break;
+      }
+      case 4: {
+        // Neon studio: glowing grid + screens
+        g.fillStyle(0x0a0818, 1);
+        g.fillRect(0, 0, W, H);
+        g.lineStyle(1, 0xff4fa3, 0.3);
+        for (let x = 0; x <= W; x += 80) {
+          g.lineBetween(x, 64, x, 430);
+        }
+        for (let y = 100; y <= 430; y += 80) {
+          g.lineBetween(0, y, W, y);
+        }
+        g.lineStyle(3, 0xff4fa3, 0.75);
+        g.strokeRect(60, 96, 180, 88);
+        g.lineStyle(3, 0x38bdf8, 0.75);
+        g.strokeRect(720, 112, 180, 78);
+        g.fillStyle(0x120d22, 1);
+        g.fillRect(0, 350, W, 88);
+        g.lineStyle(1, 0x38bdf8, 0.5);
+        g.lineBetween(0, 350, W, 350);
+        addGlow(150, 140, 0xff4fa3, 2.2, 0.34);
+        addGlow(810, 150, 0x38bdf8, 2.2, 0.3);
+        addGlow(480, 260, 0xff4fa3, 3.4, 0.22);
+        break;
+      }
+      case 5: {
+        // Night street: skyline, lit windows, street lamps
+        g.fillStyle(0x0a0f22, 1);
+        g.fillRect(0, 0, W, H);
+        g.fillStyle(0xfef3c7, 0.9);
+        g.fillCircle(140, 100, 26);
+        addGlow(140, 100, 0xfef3c7, 2.1, 0.24);
+        const blocks: Array<[number, number, number, number, number]> = [
+          [40, 150, 120, 210, 0x151a2e],
+          [180, 200, 90, 160, 0x11152a],
+          [300, 130, 140, 230, 0x161b30],
+          [700, 180, 100, 180, 0x121628],
+          [820, 140, 110, 220, 0x151a2e]
+        ];
+        for (const [bx, by, bw, bh, col] of blocks) {
+          g.fillStyle(col, 1);
+          g.fillRect(bx, by, bw, bh);
+          for (let wy = by + 16; wy < by + bh - 30; wy += 34) {
+            for (let wx = bx + 14; wx < bx + bw - 20; wx += 34) {
+              const lit = (wx + wy) % 3 !== 0;
+              g.fillStyle(lit ? 0xfbbf24 : 0x1c2a44, lit ? 0.75 : 0.9);
+              g.fillRect(wx, wy, 12, 16);
+            }
+          }
+        }
+        g.fillStyle(0x141a30, 1);
+        g.fillRect(0, 350, W, 88);
+        g.fillStyle(0xfbbf24, 0.35);
+        for (let x = 40; x < W; x += 90) {
+          g.fillRect(x, 392, 44, 4);
+        }
+        g.fillStyle(0x252f4a, 1);
+        g.fillRect(430, 126, 4, 224);
+        g.fillRect(526, 126, 4, 224);
+        g.fillStyle(0xfbbf24, 1);
+        g.fillRect(420, 120, 24, 10);
+        g.fillRect(516, 120, 24, 10);
+        addGlow(432, 128, 0xfbbf24, 1.8, 0.38);
+        addGlow(528, 128, 0xfbbf24, 1.8, 0.38);
+        break;
+      }
+      default: {
+        // Crimson finale: gothic arch + crimson checker floor
+        g.fillStyle(0x140810, 1);
+        g.fillRect(0, 0, W, H);
+        g.lineStyle(4, 0x8a6a39, 0.55);
+        g.beginPath();
+        g.moveTo(260, 430);
+        g.lineTo(260, 220);
+        g.lineTo(480, 90);
+        g.lineTo(700, 220);
+        g.lineTo(700, 430);
+        g.strokePath();
+        g.lineStyle(2, 0xc9a45c, 0.4);
+        g.beginPath();
+        g.moveTo(300, 430);
+        g.lineTo(300, 240);
+        g.lineTo(480, 130);
+        g.lineTo(660, 240);
+        g.lineTo(660, 430);
+        g.strokePath();
+        for (let tx = 0; tx < 12; tx++) {
+          g.fillStyle(tx % 2 === 0 ? 0x2b0c19 : 0x1d0a14, 1);
+          g.fillRect(tx * 80, 330, 80, 54);
+          g.fillStyle(tx % 2 === 0 ? 0x1d0a14 : 0x2b0c19, 1);
+          g.fillRect(tx * 80, 384, 80, 54);
+        }
+        g.lineStyle(2, 0xf0c36a, 0.3);
+        g.lineBetween(0, 330, W, 330);
+        addGlow(480, 190, 0xf43f5e, 4.8, 0.3);
+        break;
+      }
+    }
+    // Place the backdrop behind the glow layers (index 0 is the click-catcher)
+    layer.addAt(g, 1);
+  }
+
+  private showActStory(): void {
+    const act = STORY_ACTS[this.roomConfig.roomIndex - 1];
+    if (!act) return;
+    this.storyActive = true;
+    this.storyTimers = [];
+    this.storySkipKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
+
+    const W = VIEW_WIDTH;
+    const H = VIEW_HEIGHT;
+    const font = '"Microsoft YaHei", "PingFang SC", sans-serif';
+    const layer = this.add.container(0, 0).setScrollFactor(0).setDepth(300);
+    this.storyLayer = layer;
+
+    // Invisible click-catcher so clicking anywhere skips
+    const catcher = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.001).setInteractive();
+    catcher.on('pointerdown', () => this.finishStory());
+    layer.add(catcher);
+
+    // Themed scene backdrop
+    this.drawStoryStage(layer, this.roomConfig.roomIndex);
+
+    // Cast sprites standing on the scene
+    const cast = STORY_CASTS[this.roomConfig.roomIndex - 1] ?? [];
+    const spriteByName = new Map<string, Phaser.GameObjects.Image>();
+    const baseline = 408;
+    for (const c of cast) {
+      const tex = STORY_CHAR_TEX[c.name];
+      if (!tex) continue;
+      const img = this.add.image(c.x, baseline, tex).setScale(c.scale);
+      img.y = baseline - img.displayHeight / 2 + 4;
+      if (c.flip) img.setFlipX(true);
+      if (c.tint !== undefined) img.setTint(c.tint);
+      if (c.alpha !== undefined) img.setAlpha(c.alpha);
+
+      const shadow = this.add.ellipse(
+        c.x,
+        baseline + 4,
+        img.displayWidth * 0.72,
+        14,
+        0x000000,
+        0.35
+      );
+      layer.add(shadow);
+      layer.add(img);
+      spriteByName.set(c.name, img);
+    }
+
+    // Top title band
+    const topBand = this.add.rectangle(W / 2, 34, W, 68, 0x09040a, 0.82);
+    const topLine = this.add.rectangle(W / 2, 68, W, 2, 0xf0c36a, 0.4);
+    layer.add([topBand, topLine]);
+
+    const title = this.add
+      .text(W / 2, 10, act.title, {
+        fontSize: '24px',
+        fontFamily: font,
+        color: '#f0c36a',
+        fontStyle: 'bold',
+        stroke: '#2a0a18',
+        strokeThickness: 4
+      })
+      .setOrigin(0.5, 0);
+    const sub = this.add
+      .text(W / 2, 44, act.subtitle, {
+        fontSize: '10px',
+        fontFamily: font,
+        color: '#f9a8d4',
+        fontStyle: 'bold'
+      })
+      .setOrigin(0.5, 0);
+    layer.add([title, sub]);
+
+    // Dialogue box
+    const boxX = 70;
+    const boxY = 438;
+    const boxW = 820;
+    const boxH = 152;
+    const box = this.add.graphics();
+    box.fillStyle(0x140810, 0.95);
+    box.fillRoundedRect(boxX, boxY, boxW, boxH, 12);
+    box.lineStyle(2, 0xf0c36a, 0.92);
+    box.strokeRoundedRect(boxX, boxY, boxW, boxH, 12);
+    box.lineStyle(1, 0x8a2c4e, 0.95);
+    box.strokeRoundedRect(boxX + 5, boxY + 5, boxW - 10, boxH - 10, 9);
+    // Speaker nameplate
+    box.fillStyle(0x2a0f1e, 1);
+    box.fillRoundedRect(boxX + 20, boxY - 16, 168, 32, 8);
+    box.lineStyle(1.5, 0xf0c36a, 0.95);
+    box.strokeRoundedRect(boxX + 20, boxY - 16, 168, 32, 8);
+    layer.add(box);
+
+    const speakerText = this.add
+      .text(boxX + 104, boxY, '旁白', {
+        fontSize: '15px',
+        fontFamily: font,
+        color: '#f9a8d4',
+        fontStyle: 'bold'
+      })
+      .setOrigin(0.5);
+    const dialogueText = this.add
+      .text(boxX + 34, boxY + 32, '', {
+        fontSize: '17px',
+        fontFamily: font,
+        color: '#fdf3dc',
+        lineSpacing: 8,
+        wordWrap: { width: boxW - 68 }
+      })
+      .setOrigin(0, 0);
+    layer.add([speakerText, dialogueText]);
+
+    const hint = this.add
+      .text(W - 70, boxY + boxH + 14, '点击画面 或按 Enter 跳过', {
+        fontSize: '11px',
+        fontFamily: font,
+        color: '#9a7a8c'
+      })
+      .setOrigin(1, 0.5);
+    layer.add(hint);
+
+    const startLine = (index: number) => {
+      if (!this.storyActive) return;
+      const line = act.lines[index];
+      if (!line) {
+        this.finishStory();
+        return;
+      }
+      const speaker = line.speaker ?? '旁白';
+      speakerText.setText(speaker);
+      speakerText.setColor(line.speaker ? '#f0c36a' : '#f9a8d4');
+
+      const content = line.speaker ? `「${line.text}」` : line.text;
+      dialogueText.setText('');
+      let shown = 0;
+      const typeTimer = this.time.addEvent({
+        delay: 26,
+        repeat: Math.max(0, content.length - 1),
+        callback: () => {
+          shown += 1;
+          dialogueText.setText(content.substring(0, shown));
+        }
+      });
+      this.storyTimers.push(typeTimer);
+
+      // Speaking sprite bounces while talking
+      if (line.speaker) {
+        const speakerImg = spriteByName.get(line.speaker);
+        if (speakerImg) {
+          const restY = speakerImg.y;
+          this.tweens.add({
+            targets: speakerImg,
+            y: restY - 14,
+            duration: 170,
+            yoyo: true,
+            repeat: 2,
+            ease: 'Quad.easeOut'
+          });
+        }
+      }
+
+      const lineMs = Math.max(1600, content.length * 42 + 1000);
+      const advance = this.time.delayedCall(lineMs, () => {
+        if (index + 1 < act.lines.length) startLine(index + 1);
+        else this.finishStory();
+      });
+      this.storyTimers.push(advance);
+    };
+
+    const intro = this.time.delayedCall(360, () => startLine(0));
+    this.storyTimers.push(intro);
+  }
+
+  private finishStory(): void {
+    if (!this.storyActive) return;
+    this.storyActive = false;
+    for (const t of this.storyTimers) {
+      t.remove(false);
+    }
+    this.storyTimers = [];
+    const layer = this.storyLayer;
+    this.storyLayer = null;
+    if (layer) {
+      this.tweens.add({
+        targets: layer,
+        alpha: 0,
+        duration: 280,
+        ease: 'Quad.easeOut',
+        onComplete: () => layer.destroy(true)
       });
     }
   }
