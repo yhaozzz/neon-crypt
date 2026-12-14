@@ -72,7 +72,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const pointer = this.scene.input.activePointer;
     const worldPoint = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
     const aimAngle = Phaser.Math.Angle.Between(this.x, this.y, worldPoint.x, worldPoint.y);
-    this.setRotation(aimAngle);
+    this.setFlipX(Math.cos(aimAngle) < 0);
 
     const moveVec = this.getMoveVector();
 

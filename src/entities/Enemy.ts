@@ -115,10 +115,10 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     const dist = Phaser.Math.Distance.Between(this.x, this.y, targetX, targetY);
 
     if (this.enemyType === 'chaser') {
-      this.setRotation(angle);
+      this.setFlipX(Math.cos(angle) < 0);
       body.setVelocity(Math.cos(angle) * this.speed, Math.sin(angle) * this.speed);
     } else if (this.enemyType === 'shooter') {
-      this.setRotation(angle);
+      this.setFlipX(Math.cos(angle) < 0);
       if (dist > 260) {
         body.setVelocity(Math.cos(angle) * this.speed, Math.sin(angle) * this.speed);
       } else if (dist < 170) {
@@ -138,7 +138,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     } else {
       // Dasher
       if (this.dashState === 'idle') {
-        this.setRotation(angle);
+        this.setFlipX(Math.cos(angle) < 0);
         body.setVelocity(Math.cos(angle) * this.speed, Math.sin(angle) * this.speed);
         if (dist < 240 && time >= this.nextActionAt) {
           this.dashState = 'telegraph';

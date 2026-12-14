@@ -15,25 +15,188 @@ export const TEXTURE_KEYS = {
   PARTICLE: 'tex_particle'
 } as const;
 
+interface ChibiStyle {
+  hairColor: string;
+  hairShade: string;
+  eyeColor: string;
+  outfitColor: string;
+  trimColor: string;
+  hasRibbon?: boolean;
+  hasBeret?: boolean;
+}
+
+function drawChibi(
+  scene: Phaser.Scene,
+  key: string,
+  size: number,
+  style: ChibiStyle
+): void {
+  const canvasTex = scene.textures.createCanvas(key, size, size);
+  if (!canvasTex) return;
+  const ctx = canvasTex.getContext();
+  const s = size / 40; // scale factor relative to 40x40
+
+  ctx.save();
+  ctx.scale(s, s);
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(20, 36, 10, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Back hair
+  ctx.fillStyle = style.hairShade;
+  ctx.beginPath();
+  ctx.roundRect(8, 10, 24, 22, 10);
+  ctx.fill();
+
+  // Gothic dress / body
+  ctx.fillStyle = style.outfitColor;
+  ctx.beginPath();
+  ctx.moveTo(13, 24);
+  ctx.lineTo(27, 24);
+  ctx.lineTo(30, 35);
+  ctx.lineTo(10, 35);
+  ctx.closePath();
+  ctx.fill();
+
+  // Dress trim / collar
+  ctx.fillStyle = style.trimColor;
+  ctx.fillRect(15, 24, 10, 3);
+  ctx.fillRect(12, 33, 16, 2);
+
+  // Face
+  ctx.fillStyle = '#ffe9dc';
+  ctx.beginPath();
+  ctx.arc(20, 17, 9.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Blush
+  ctx.fillStyle = 'rgba(244, 114, 182, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(14.5, 19.5, 2.2, 1.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(25.5, 19.5, 2.2, 1.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eyes
+  ctx.fillStyle = style.eyeColor;
+  ctx.beginPath();
+  ctx.ellipse(16, 17.5, 2.1, 2.7, 0, 0, Math.PI * 2);
+  ctx.ellipse(24, 17.5, 2.1, 2.7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eye highlights
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(16.7, 16.5, 0.9, 0, Math.PI * 2);
+  ctx.arc(24.7, 16.5, 0.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Front hair / bangs
+  ctx.fillStyle = style.hairColor;
+  ctx.beginPath();
+  ctx.arc(20, 14, 10.5, Math.PI, Math.PI * 2);
+  ctx.lineTo(30.5, 17);
+  ctx.lineTo(26, 13.5);
+  ctx.lineTo(23, 17.5);
+  ctx.lineTo(20, 13.5);
+  ctx.lineTo(17, 17.5);
+  ctx.lineTo(14, 13.5);
+  ctx.lineTo(9.5, 17);
+  ctx.closePath();
+  ctx.fill();
+
+  // Side hair strands
+  ctx.fillStyle = style.hairColor;
+  ctx.beginPath();
+  ctx.roundRect(8.5, 13, 3.8, 16, 2);
+  ctx.roundRect(27.7, 13, 3.8, 16, 2);
+  ctx.fill();
+
+  // Optional black ribbon (Blue-haired protagonist)
+  if (style.hasRibbon) {
+    ctx.fillStyle = '#111827';
+    ctx.beginPath();
+    ctx.moveTo(10, 11);
+    ctx.lineTo(6, 8);
+    ctx.lineTo(6, 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(30, 11);
+    ctx.lineTo(34, 8);
+    ctx.lineTo(34, 14);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Optional red beret (Boss)
+  if (style.hasBeret) {
+    ctx.fillStyle = '#be123c';
+    ctx.beginPath();
+    ctx.ellipse(21, 6.5, 9, 4, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fda4af';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+  canvasTex.refresh();
+}
+
 export function createProceduralTextures(scene: Phaser.Scene): void {
   if (scene.textures.exists(TEXTURE_KEYS.PLAYER)) {
     return;
   }
 
-  // Player: crisp cyan diamond/ship-like core (28x28)
-  const playerGfx = scene.make.graphics({ x: 0, y: 0 }, false);
-  playerGfx.fillStyle(0x22d3ee, 1);
-  playerGfx.lineStyle(2, 0xe0f2fe, 1);
-  playerGfx.beginPath();
-  playerGfx.moveTo(26, 14);
-  playerGfx.lineTo(6, 4);
-  playerGfx.lineTo(10, 14);
-  playerGfx.lineTo(6, 24);
-  playerGfx.closePath();
-  playerGfx.fillPath();
-  playerGfx.strokePath();
-  playerGfx.generateTexture(TEXTURE_KEYS.PLAYER, 28, 28);
-  playerGfx.destroy();
+  // Protagonist: Blue-haired gothic chibi (Oblivionis-inspired)
+  drawChibi(scene, TEXTURE_KEYS.PLAYER, 40, {
+    hairColor: '#7dd3fc',
+    hairShade: '#38bdf8',
+    eyeColor: '#eab308',
+    outfitColor: '#1e1b2e',
+    trimColor: '#e11d48',
+    hasRibbon: true
+  });
+
+  // Enemy Chaser: Blonde-haired chibi
+  drawChibi(scene, TEXTURE_KEYS.ENEMY_CHASER, 40, {
+    hairColor: '#fde047',
+    hairShade: '#eab308',
+    eyeColor: '#9333ea',
+    outfitColor: '#1f2937',
+    trimColor: '#f43f5e'
+  });
+
+  // Enemy Shooter: Purple-haired chibi
+  drawChibi(scene, TEXTURE_KEYS.ENEMY_SHOOTER, 40, {
+    hairColor: '#c084fc',
+    hairShade: '#9333ea',
+    eyeColor: '#7e22ce',
+    outfitColor: '#18181b',
+    trimColor: '#a855f7'
+  });
+
+  // Enemy Dasher: Dark-haired chibi
+  drawChibi(scene, TEXTURE_KEYS.ENEMY_DASHER, 40, {
+    hairColor: '#374151',
+    hairShade: '#1f2937',
+    eyeColor: '#0284c7',
+    outfitColor: '#1e1b2e',
+    trimColor: '#dc2626'
+  });
+
+  // Boss: Silver-haired gothic chibi with red beret (64x64)
+  drawChibi(scene, TEXTURE_KEYS.BOSS, 64, {
+    hairColor: '#e2e8f0',
+    hairShade: '#94a3b8',
+    eyeColor: '#e11d48',
+    outfitColor: '#111827',
+    trimColor: '#be123c',
+    hasBeret: true
+  });
 
   // Player Bullet: glowing cyan-white bolt (12x6)
   const pBulletGfx = scene.make.graphics({ x: 0, y: 0 }, false);
@@ -87,54 +250,6 @@ export function createProceduralTextures(scene: Phaser.Scene): void {
   partGfx.generateTexture(TEXTURE_KEYS.PARTICLE, 6, 6);
   partGfx.destroy();
 
-  // Enemy Chaser: crimson-orange diamond (26x26)
-  const chaserGfx = scene.make.graphics({ x: 0, y: 0 }, false);
-  chaserGfx.fillStyle(0xf97316, 1);
-  chaserGfx.lineStyle(2, 0xfed7aa, 1);
-  chaserGfx.beginPath();
-  chaserGfx.moveTo(13, 2);
-  chaserGfx.lineTo(24, 13);
-  chaserGfx.lineTo(13, 24);
-  chaserGfx.lineTo(2, 13);
-  chaserGfx.closePath();
-  chaserGfx.fillPath();
-  chaserGfx.strokePath();
-  chaserGfx.generateTexture(TEXTURE_KEYS.ENEMY_CHASER, 26, 26);
-  chaserGfx.destroy();
-
-  // Enemy Shooter: purple hexagon (28x28)
-  const shooterGfx = scene.make.graphics({ x: 0, y: 0 }, false);
-  shooterGfx.fillStyle(0xa855f7, 1);
-  shooterGfx.lineStyle(2, 0xe9d5ff, 1);
-  shooterGfx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const angle = (Math.PI / 3) * i;
-    const px = 14 + Math.cos(angle) * 11;
-    const py = 14 + Math.sin(angle) * 11;
-    if (i === 0) shooterGfx.moveTo(px, py);
-    else shooterGfx.lineTo(px, py);
-  }
-  shooterGfx.closePath();
-  shooterGfx.fillPath();
-  shooterGfx.strokePath();
-  shooterGfx.generateTexture(TEXTURE_KEYS.ENEMY_SHOOTER, 28, 28);
-  shooterGfx.destroy();
-
-  // Enemy Dasher: amber sharp triangle (26x26)
-  const dasherGfx = scene.make.graphics({ x: 0, y: 0 }, false);
-  dasherGfx.fillStyle(0xeab308, 1);
-  dasherGfx.lineStyle(2, 0xfef08a, 1);
-  dasherGfx.beginPath();
-  dasherGfx.moveTo(24, 13);
-  dasherGfx.lineTo(4, 4);
-  dasherGfx.lineTo(8, 13);
-  dasherGfx.lineTo(4, 22);
-  dasherGfx.closePath();
-  dasherGfx.fillPath();
-  dasherGfx.strokePath();
-  dasherGfx.generateTexture(TEXTURE_KEYS.ENEMY_DASHER, 26, 26);
-  dasherGfx.destroy();
-
   // Exit Door: glowing portal (48x24)
   const doorGfx = scene.make.graphics({ x: 0, y: 0 }, false);
   doorGfx.fillStyle(0x10b981, 0.85);
@@ -143,24 +258,4 @@ export function createProceduralTextures(scene: Phaser.Scene): void {
   doorGfx.strokeRoundedRect(1, 1, 46, 22, 6);
   doorGfx.generateTexture(TEXTURE_KEYS.EXIT_DOOR, 48, 24);
   doorGfx.destroy();
-
-  // Boss: large crimson-magenta octagon core (52x52)
-  const bossGfx = scene.make.graphics({ x: 0, y: 0 }, false);
-  bossGfx.fillStyle(0xe11d48, 1);
-  bossGfx.lineStyle(3, 0xfda4af, 1);
-  bossGfx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const angle = (Math.PI / 4) * i;
-    const px = 26 + Math.cos(angle) * 22;
-    const py = 26 + Math.sin(angle) * 22;
-    if (i === 0) bossGfx.moveTo(px, py);
-    else bossGfx.lineTo(px, py);
-  }
-  bossGfx.closePath();
-  bossGfx.fillPath();
-  bossGfx.strokePath();
-  bossGfx.fillStyle(0x4c0519, 1);
-  bossGfx.fillCircle(26, 26, 9);
-  bossGfx.generateTexture(TEXTURE_KEYS.BOSS, 52, 52);
-  bossGfx.destroy();
 }
