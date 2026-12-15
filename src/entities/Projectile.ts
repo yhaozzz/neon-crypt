@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { INSTRUMENT_TEXTURE_KEYS, TEXTURE_KEYS } from '../systems/TextureFactory';
+import { TEXTURE_KEYS } from '../systems/textureFactory';
 
 const INSTRUMENT_SCALE = 1;
 
@@ -26,9 +26,8 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
   ): void {
     this.enableBody(true, x, y, true, true);
 
-    // Each throw picks a random instrument.
-    const instrumentKey = Phaser.Utils.Array.GetRandom(INSTRUMENT_TEXTURE_KEYS);
-    this.setTexture(instrumentKey);
+    // Sakiko's keyboard: her one and only instrument.
+    this.setTexture(TEXTURE_KEYS.PLAYER_BULLET);
     this.setScale(INSTRUMENT_SCALE);
     this.setRotation(angleRad);
     this.spinSpeed = Phaser.Math.FloatBetween(0.004, 0.008) * (Math.random() < 0.5 ? -1 : 1);

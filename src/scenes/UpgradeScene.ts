@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { pickRandomUpgrades, UpgradeOption } from '../systems/UpgradeSystem';
-import { audioSynth } from '../systems/AudioSynth';
-import { TEXTURE_KEYS } from '../systems/TextureFactory';
+import { pickRandomUpgrades, UpgradeOption } from '../systems/upgradeSystem';
+import { audioSynth } from '../systems/audio';
+import { TEXTURE_KEYS } from '../systems/textureFactory';
 
 export interface UpgradeSceneData {
   onSelect: (upgrade: UpgradeOption) => void;

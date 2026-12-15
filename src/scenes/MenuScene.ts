@@ -9,9 +9,19 @@ import {
   SaveData,
   writeSave,
   writeSettings
-} from '../systems/SaveSystem';
-import { audioSynth } from '../systems/AudioSynth';
-import { TEXTURE_KEYS } from '../systems/TextureFactory';
+} from '../systems/saveSystem';
+import { audioSynth } from '../systems/audio';
+import { TEXTURE_KEYS } from '../systems/textureFactory';
+import {
+  composeItemIconTexture,
+  composePlayerTextures,
+  DECORATION_ITEMS,
+  DECORATION_SLOTS,
+  DecorationSlot,
+  getDecorationItem,
+  PlayerLoadout,
+  SLOT_LABELS
+} from '../systems/customization';
 
 interface ShopItem {
   key: keyof MetaUpgrades;
@@ -32,7 +42,7 @@ interface ShopRowUI {
   rowW: number;
 }
 
-type MenuIconKind = 'start' | 'continue' | 'stats' | 'missions' | 'settings' | 'exit';
+type MenuIconKind = 'start' | 'continue' | 'stats' | 'wardrobe' | 'missions' | 'settings' | 'exit';
 
 const FONT = '"Microsoft YaHei", "PingFang SC", sans-serif';
 
@@ -86,6 +96,20 @@ const MENU_ICONS: Record<MenuIconKind, string[]> = {
     '............',
     '............'
   ],
+  wardrobe: [
+    '.....##.....',
+    '....#..#....',
+    '...#....#...',
+    '..########..',
+    '..#......#..',
+    '.##########.',
+    '.#..####..#.',
+    '..#.####.#..',
+    '..########..',
+    '...######...',
+    '....####....',
+    '.....##.....'
+  ],
   missions: [
     '............',
     '.##########.',
@@ -135,6 +159,7 @@ export class MenuScene extends Phaser.Scene {
   private summaryText!: Phaser.GameObjects.Text;
   private statValues: Phaser.GameObjects.Text[] = [];
   private shopRows: ShopRowUI[] = [];
+  private wardrobeSlot: DecorationSlot = 'outfit';
 
   constructor() {
     super({ key: 'MenuScene' });
@@ -142,7 +167,9 @@ export class MenuScene extends Phaser.Scene {
 
   public create(): void {
     this.saveData = loadSave();
+    this.wardrobeSlot = 'outfit';
     audioSynth.setMuted(loadSettings().muted);
+    composePlayerTextures(this, this.saveData.loadout);
     this.showMainMenu();
   }
 
@@ -150,7 +177,14 @@ export class MenuScene extends Phaser.Scene {
 
   private clearView(): void {
     this.tweens.killAll();
-    this.children.removeAll(true);
+    // NOTE: DisplayList.removeAll(true) only skips callbacks — it does NOT destroy
+    // objects. Destroy every child explicitly so old interactive zones can't leak
+    // into other sub-menu views and steal clicks.
+    const existing = [...this.children.list];
+    for (const child of existing) {
+      child.destroy();
+    }
+    this.children.removeAll();
     this.statValues = [];
     this.shopRows = [];
   }
@@ -384,6 +418,9 @@ export class MenuScene extends Phaser.Scene {
 
     const { width, height } = this.scale;
 
+    const cleared = this.saveData.totalClears >= 1;
+    const sakikoTex = cleared ? TEXTURE_KEYS.PLAYER_CUSTOM : TEXTURE_KEYS.PLAYER_CUSTOM_MASKED;
+
     this.add
       .image(165, 320, TEXTURE_KEYS.DECOR_GLOW)
       .setTint(0x67e8f9)
@@ -391,9 +428,9 @@ export class MenuScene extends Phaser.Scene {
       .setScale(2.1)
       .setBlendMode(Phaser.BlendModes.ADD);
     this.add.ellipse(165, 396, 130, 22, 0x2a1020, 0.95).setStrokeStyle(1.5, 0xf0c36a, 0.6);
-    this.add.image(165, 322, TEXTURE_KEYS.PLAYER).setScale(4);
+    this.add.image(165, 322, sakikoTex).setScale(4);
     this.add
-      .text(165, 428, '主角 · 祥子', {
+      .text(165, 428, cleared ? '主角 · 祥子' : '主角 · 祥子（假面）', {
         fontSize: '13px',
         fontFamily: FONT,
         color: '#f0c36a',
@@ -403,24 +440,55 @@ export class MenuScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    // Right side: the four Ave Mujica partners (masked until first clear)
+    const gx = width - 155;
     this.add
-      .image(width - 165, 320, TEXTURE_KEYS.DECOR_GLOW)
-      .setTint(0xf43f5e)
-      .setAlpha(0.2)
-      .setScale(2.1)
+      .image(gx, 310, TEXTURE_KEYS.DECOR_GLOW)
+      .setTint(cleared ? 0xf0c36a : 0xf43f5e)
+      .setAlpha(0.18)
+      .setScale(2.6)
       .setBlendMode(Phaser.BlendModes.ADD);
+    this.add.ellipse(gx, 408, 240, 24, 0x2a1020, 0.95).setStrokeStyle(1.5, 0xf0c36a, 0.6);
+    const partners: Array<{ tex: string; x: number; y: number }> = [
+      {
+        tex: cleared ? TEXTURE_KEYS.ENEMY_CHASER : TEXTURE_KEYS.ENEMY_CHASER_MASKED,
+        x: width - 215,
+        y: 278
+      },
+      {
+        tex: cleared ? TEXTURE_KEYS.ENEMY_SHOOTER : TEXTURE_KEYS.ENEMY_SHOOTER_MASKED,
+        x: width - 95,
+        y: 278
+      },
+      {
+        tex: cleared ? TEXTURE_KEYS.ENEMY_DASHER : TEXTURE_KEYS.ENEMY_DASHER_MASKED,
+        x: width - 215,
+        y: 366
+      },
+      {
+        tex: cleared ? TEXTURE_KEYS.BOSS : TEXTURE_KEYS.BOSS_MASKED,
+        x: width - 95,
+        y: 366
+      }
+    ];
+    partners.forEach((p) => {
+      this.add.image(p.x, p.y, p.tex).setScale(3);
+    });
     this.add
-      .ellipse(width - 165, 396, 130, 22, 0x2a1020, 0.95)
-      .setStrokeStyle(1.5, 0xf0c36a, 0.6);
-    this.add.image(width - 165, 322, TEXTURE_KEYS.BOSS).setScale(4);
-    this.add
-      .text(width - 165, 428, '终幕 Boss · 若麦', {
+      .text(gx, 428, cleared ? '伙伴们 · 睦 / 初华 / 海铃 / 若麦' : 'Ave Mujica · 假面之下', {
         fontSize: '13px',
         fontFamily: FONT,
-        color: '#f9a8d4',
+        color: cleared ? '#f0c36a' : '#f9a8d4',
         fontStyle: 'bold',
         stroke: '#2a0a18',
         strokeThickness: 3
+      })
+      .setOrigin(0.5);
+    this.add
+      .text(gx, 450, cleared ? '假面舞会已谢幕' : '通关后摘下面具', {
+        fontSize: '10px',
+        fontFamily: FONT,
+        color: '#b891a6'
       })
       .setOrigin(0.5);
 
@@ -429,17 +497,18 @@ export class MenuScene extends Phaser.Scene {
       { label: '开始游戏', icon: 'start', enabled: true, action: () => this.startNewRun() },
       { label: '继续游戏', icon: 'continue', enabled: hasRun, action: () => this.continueRun() },
       { label: '人物属性', icon: 'stats', enabled: true, action: () => this.showAttributes() },
-      { label: '任务', icon: 'missions', enabled: true, action: () => this.showMissions() },
+      { label: '装饰工坊', icon: 'wardrobe', enabled: true, action: () => this.showWardrobe() },
+      { label: '成就', icon: 'missions', enabled: true, action: () => this.showMissions() },
       { label: '游戏设置', icon: 'settings', enabled: true, action: () => this.showSettings() },
       { label: '退出游戏', icon: 'exit', enabled: true, action: () => this.showExitConfirm() }
     ];
 
     entries.forEach((entry, idx) => {
-      this.addMenuButton(width / 2, 148 + idx * 56, 280, 44, entry.label, entry.icon, entry.enabled, entry.action);
+      this.addMenuButton(width / 2, 132 + idx * 48, 280, 44, entry.label, entry.icon, entry.enabled, entry.action);
     });
 
     this.add
-      .text(width / 2, height - 22, 'WASD 移动  ·  鼠标 瞄准与投掷乐器  ·  空格 冲刺', {
+      .text(width / 2, height - 22, 'WASD 移动  ·  鼠标 瞄准与投掷乐器  ·  空格 冲刺  ·  E 对话', {
         fontSize: '12px',
         fontFamily: FONT,
         color: '#9a7a8c'
@@ -509,7 +578,15 @@ export class MenuScene extends Phaser.Scene {
       .setScale(1.75)
       .setBlendMode(Phaser.BlendModes.ADD);
     this.add.ellipse(cx, cpY + 256, 150, 26, 0x2a1020, 0.95).setStrokeStyle(1.5, 0xf0c36a, 0.65);
-    this.add.image(cx, cpY + 170, TEXTURE_KEYS.PLAYER).setScale(5);
+    this.add
+      .image(
+        cx,
+        cpY + 170,
+        this.saveData.totalClears >= 1
+          ? TEXTURE_KEYS.PLAYER_CUSTOM
+          : TEXTURE_KEYS.PLAYER_CUSTOM_MASKED
+      )
+      .setScale(5);
 
     this.add
       .text(cx, cpY + 288, '祥子', {
@@ -735,6 +812,226 @@ export class MenuScene extends Phaser.Scene {
     }
   }
 
+  // ===================== Wardrobe =====================
+
+  private showWardrobe(): void {
+    this.clearView();
+    this.saveData = loadSave();
+    this.drawBackdrop();
+
+    const { width } = this.scale;
+    const cleared = this.saveData.totalClears >= 1;
+
+    // Left preview panel
+    const cpX = 40;
+    const cpY = 94;
+    const cpW = 276;
+    const cpH = 448;
+    const cp = this.add.graphics();
+    cp.fillStyle(0x1c0a16, 0.92);
+    cp.fillRoundedRect(cpX, cpY, cpW, cpH, 14);
+    cp.lineStyle(2, 0xf0c36a, 0.9);
+    cp.strokeRoundedRect(cpX, cpY, cpW, cpH, 14);
+    cp.lineStyle(1, 0x8a2c4e, 0.95);
+    cp.strokeRoundedRect(cpX + 5, cpY + 5, cpW - 10, cpH - 10, 10);
+
+    const cx = cpX + cpW / 2;
+    this.add
+      .text(cx, cpY + 20, '主角  ·  装饰预览', {
+        fontSize: '12px',
+        fontFamily: FONT,
+        color: '#f9a8d4',
+        fontStyle: 'bold'
+      })
+      .setOrigin(0.5);
+    this.add
+      .image(cx, cpY + 140, TEXTURE_KEYS.DECOR_GLOW)
+      .setTint(0x67e8f9)
+      .setAlpha(0.25)
+      .setScale(1.8)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.add.ellipse(cx, cpY + 240, 150, 26, 0x2a1020, 0.95).setStrokeStyle(1.5, 0xf0c36a, 0.65);
+    const previewKey = cleared ? TEXTURE_KEYS.PLAYER_CUSTOM : TEXTURE_KEYS.PLAYER_CUSTOM_MASKED;
+    this.add.image(cx, cpY + 152, previewKey).setScale(5);
+    this.add
+      .text(cx, cpY + 268, '祥子', {
+        fontSize: '22px',
+        fontFamily: FONT,
+        color: '#f0c36a',
+        fontStyle: 'bold',
+        stroke: '#2a0a18',
+        strokeThickness: 4
+      })
+      .setOrigin(0.5);
+
+    const divider = this.add.graphics();
+    divider.lineStyle(1, 0xf0c36a, 0.35);
+    divider.lineBetween(cpX + 24, cpY + 288, cpX + cpW - 24, cpY + 288);
+
+    DECORATION_SLOTS.forEach((slot, i) => {
+      const sy = cpY + 312 + i * 26;
+      this.add
+        .text(cpX + 26, sy, SLOT_LABELS[slot], {
+          fontSize: '12px',
+          fontFamily: FONT,
+          color: '#f0c36a',
+          fontStyle: 'bold'
+        })
+        .setOrigin(0, 0.5);
+      const item = getDecorationItem(this.saveData.loadout[slot]);
+      this.add
+        .text(cpX + cpW - 26, sy, item?.name ?? '—', {
+          fontSize: '12px',
+          fontFamily: FONT,
+          color: '#fdf3dc',
+          fontStyle: 'bold'
+        })
+        .setOrigin(1, 0.5);
+    });
+    this.add
+      .text(cx, cpY + 426, '装饰素材 20 件 · 点击右侧更换', {
+        fontSize: '10px',
+        fontFamily: FONT,
+        color: '#b891a6'
+      })
+      .setOrigin(0.5);
+
+    // Right panel
+    const spX = 334;
+    const spY = 94;
+    const spW = width - spX - 34;
+    const spH = 448;
+    const sp = this.add.graphics();
+    sp.fillStyle(0x1c0a16, 0.9);
+    sp.fillRoundedRect(spX, spY, spW, spH, 14);
+    sp.lineStyle(2, 0xf0c36a, 0.9);
+    sp.strokeRoundedRect(spX, spY, spW, spH, 14);
+    sp.lineStyle(1, 0x8a2c4e, 0.95);
+    sp.strokeRoundedRect(spX + 5, spY + 5, spW - 10, spH - 10, 10);
+
+    this.add
+      .text(spX + 24, spY + 26, '装饰工坊', {
+        fontSize: '17px',
+        fontFamily: FONT,
+        color: '#f0c36a',
+        fontStyle: 'bold'
+      })
+      .setOrigin(0, 0.5);
+    this.add
+      .text(spX + spW - 24, spY + 26, '已解锁全部素材', {
+        fontSize: '11px',
+        fontFamily: FONT,
+        color: '#b891a6'
+      })
+      .setOrigin(1, 0.5);
+
+    // Slot tabs
+    const tabW = 128;
+    const tabGap = 12;
+    const tabStartX = spX + (spW - (tabW * 4 + tabGap * 3)) / 2;
+    DECORATION_SLOTS.forEach((slot, i) => {
+      const tx = tabStartX + i * (tabW + tabGap) + tabW / 2;
+      const active = slot === this.wardrobeSlot;
+      const tab = this.add
+        .rectangle(tx, spY + 66, tabW, 32, active ? 0x7a1f3d : 0x1c0a16)
+        .setStrokeStyle(1.5, active ? 0xf0c36a : 0x5a3a4a, active ? 1 : 0.8)
+        .setInteractive({ useHandCursor: true });
+      this.add
+        .text(tx, spY + 66, SLOT_LABELS[slot], {
+          fontSize: '15px',
+          fontFamily: FONT,
+          color: active ? '#fdf3dc' : '#c9a2b8',
+          fontStyle: 'bold'
+        })
+        .setOrigin(0.5);
+      tab.on('pointerdown', () => {
+        this.wardrobeSlot = slot;
+        audioSynth.playHit();
+        this.showWardrobe();
+      });
+    });
+
+    // Items list for current slot
+    const items = DECORATION_ITEMS.filter((it) => it.slot === this.wardrobeSlot);
+    const rowX = spX + 22;
+    const rowW = spW - 44;
+    const rowH = 46;
+    const rowStart = spY + 112;
+    const rowStep = 55;
+    items.forEach((item, idx) => {
+      const ry = rowStart + idx * rowStep;
+      const equipped = this.saveData.loadout[this.wardrobeSlot] === item.id;
+      const row = this.add
+        .rectangle(rowX + rowW / 2, ry, rowW, rowH, equipped ? 0x2a1024 : 0x140810)
+        .setStrokeStyle(equipped ? 2 : 1, equipped ? 0xf0c36a : 0x5a2a3c, equipped ? 1 : 0.7)
+        .setInteractive({ useHandCursor: true });
+
+      // Only the decoration asset itself (trimmed & upscaled into a thumbnail)
+      if (item.overlayKey) {
+        const iconKey = `deco_icon_${item.id}`;
+        composeItemIconTexture(this, iconKey, item.overlayKey);
+        this.add.image(rowX + 38, ry, iconKey);
+      } else {
+        this.add
+          .text(rowX + 38, ry, '无', {
+            fontSize: '14px',
+            fontFamily: FONT,
+            color: '#6b4a5a',
+            fontStyle: 'bold'
+          })
+          .setOrigin(0.5);
+      }
+      this.add
+        .text(rowX + 70, ry - 8, item.name, {
+          fontSize: '15px',
+          fontFamily: FONT,
+          color: equipped ? '#f0c36a' : '#fdf3dc',
+          fontStyle: 'bold'
+        })
+        .setOrigin(0, 0.5);
+      this.add
+        .text(rowX + 70, ry + 10, item.description, {
+          fontSize: '11px',
+          fontFamily: FONT,
+          color: '#b891a6'
+        })
+        .setOrigin(0, 0.5);
+      if (equipped) {
+        this.add
+          .text(rowX + rowW - 16, ry, '已装备', {
+            fontSize: '12px',
+            fontFamily: FONT,
+            color: '#f9a8d4',
+            fontStyle: 'bold'
+          })
+          .setOrigin(1, 0.5);
+      }
+
+      row.on('pointerover', () => {
+        if (!equipped) row.setFillStyle(0x24101c);
+      });
+      row.on('pointerout', () => {
+        if (!equipped) row.setFillStyle(0x140810);
+      });
+      row.on('pointerdown', () => {
+        this.equipDecoration(item.id);
+      });
+    });
+
+    this.addTextButton(width / 2, 574, 220, 42, '返回主菜单', () => this.showMainMenu());
+  }
+
+  private equipDecoration(itemId: string): void {
+    const item = getDecorationItem(itemId);
+    if (!item) return;
+    const next: PlayerLoadout = { ...this.saveData.loadout, [item.slot]: item.id };
+    this.saveData.loadout = next;
+    writeSave(this.saveData);
+    composePlayerTextures(this, next);
+    audioSynth.playUpgradePick();
+    this.showWardrobe();
+  }
+
   // ===================== Missions =====================
 
   private showMissions(): void {
@@ -757,7 +1054,7 @@ export class MenuScene extends Phaser.Scene {
     panel.strokeRoundedRect(panelX + 5, panelY + 5, panelW - 10, panelH - 10, 10);
 
     this.add
-      .text(width / 2, panelY + 28, '任 务', {
+      .text(width / 2, panelY + 28, '成 就', {
         fontSize: '20px',
         fontFamily: FONT,
         color: '#f0c36a',
@@ -784,38 +1081,38 @@ export class MenuScene extends Phaser.Scene {
 
     const missions = [
       {
-        title: '假面舞会的序章',
-        desc: '通关第一幕 · 假面舞会（抵达第二幕）',
-        done: effectiveBest >= 2,
-        value: `${Math.min(effectiveBest, 2)}/2`
-      },
-      {
-        title: '潮声回响',
-        desc: '抵达第三幕 · 无声剧场',
-        done: effectiveBest >= 3,
-        value: `${Math.min(effectiveBest, 3)}/3`
-      },
-      {
-        title: '帷幕之后',
-        desc: '抵达第四幕 · 霓虹假面',
-        done: effectiveBest >= 4,
-        value: `${Math.min(effectiveBest, 4)}/4`
-      },
-      {
-        title: '月下长街',
-        desc: '抵达第五幕 · 月下长街',
+        title: '第一部分的谢幕',
+        desc: '抵达第五幕 · 巡演中的静默',
         done: effectiveBest >= 5,
         value: `${Math.min(effectiveBest, 5)}/5`
       },
       {
-        title: '终幕的邀请函',
-        desc: '抵达终幕 · 猩红圆舞曲',
-        done: effectiveBest >= 6,
-        value: `${Math.min(effectiveBest, 6)}/6`
+        title: '走出 Mortis 的舞台',
+        desc: '抵达第九幕 · RiNG 的重组请求',
+        done: effectiveBest >= 9,
+        value: `${Math.min(effectiveBest, 9)}/9`
+      },
+      {
+        title: '直面不可靠',
+        desc: '抵达第十三幕 · 不再复活的乐队',
+        done: effectiveBest >= 13,
+        value: `${Math.min(effectiveBest, 13)}/13`
+      },
+      {
+        title: '被点燃的嫉妒',
+        desc: '抵达第十七幕 · 写满祥子的歌词',
+        done: effectiveBest >= 17,
+        value: `${Math.min(effectiveBest, 17)}/17`
+      },
+      {
+        title: '通往小豆岛',
+        desc: '抵达第二十幕 · 小豆岛的初音',
+        done: effectiveBest >= 20,
+        value: `${Math.min(effectiveBest, 20)}/20`
       },
       {
         title: '猩红落幕',
-        desc: '击败若麦与初华，通关一次',
+        desc: '在小豆岛击败若麦与初华，通关一次',
         done: save.totalClears >= 1,
         value: `${Math.min(save.totalClears, 1)}/1`
       },
@@ -1029,16 +1326,25 @@ export class MenuScene extends Phaser.Scene {
         () => {
           resetSave();
           this.saveData = loadSave();
+          composePlayerTextures(this, this.saveData.loadout);
           audioSynth.playPlayerHit();
           this.showSettings();
         }
       );
     });
 
+    this.add
+      .text(width / 2, panelY + 332, '游戏中点击右上角「开发者模式」按钮打开（Esc 关闭）', {
+        fontSize: '11px',
+        fontFamily: FONT,
+        color: '#f0c36a'
+      })
+      .setOrigin(0.5);
+
     this.addTextButton(width / 2, 574, 220, 42, '返回主菜单', () => this.showMainMenu());
   }
 
-  // ===================== Exit & confirmations =====================
+  // ===================== Exit & confirmations ====================
 
   private showExitConfirm(): void {
     this.showConfirm('退出游戏', '确定要退出「祥子大小姐驾到，统统闪开！」吗？', '确认退出', () => {
@@ -1090,34 +1396,45 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(202);
 
-    const okBtn = this.addTextButton(
-      px - 90,
-      py + 48,
-      150,
-      38,
-      confirmLabel,
-      () => {
-        blocker.destroy();
-        g.destroy();
-        titleT.destroy();
-        descT.destroy();
-        okBtn.destroy();
-        cancelBtn.destroy();
-        onConfirm();
-      },
-      true
-    );
-    okBtn.setDepth(202);
+    const overlays: Phaser.GameObjects.GameObject[] = [blocker, g, titleT, descT];
+    const cleanup = () => {
+      for (const o of overlays) o.destroy();
+    };
+    const makeConfirmBtn = (
+      bx: number,
+      label: string,
+      danger: boolean,
+      onClick: () => void
+    ) => {
+      const btn = this.add
+        .rectangle(bx, py + 48, 150, 38, danger ? 0x4a1020 : 0x1c0a16)
+        .setStrokeStyle(2, 0xf0c36a, 0.9)
+        .setDepth(202)
+        .setInteractive({ useHandCursor: true });
+      const txt = this.add
+        .text(bx, py + 48, label, {
+          fontSize: '15px',
+          fontFamily: FONT,
+          color: danger ? '#fecdd3' : '#fdf3dc',
+          fontStyle: 'bold',
+          stroke: '#2a0a18',
+          strokeThickness: 3
+        })
+        .setOrigin(0.5)
+        .setDepth(203);
+      overlays.push(btn, txt);
+      btn.on('pointerover', () => btn.setFillStyle(danger ? 0x7a1f3d : 0x34112a));
+      btn.on('pointerout', () => btn.setFillStyle(danger ? 0x4a1020 : 0x1c0a16));
+      btn.on('pointerdown', () => {
+        cleanup();
+        onClick();
+      });
+    };
 
-    const cancelBtn = this.addTextButton(px + 90, py + 48, 150, 38, '取消', () => {
-      blocker.destroy();
-      g.destroy();
-      titleT.destroy();
-      descT.destroy();
-      okBtn.destroy();
-      cancelBtn.destroy();
+    makeConfirmBtn(px - 90, confirmLabel, true, onConfirm);
+    makeConfirmBtn(px + 90, '取消', false, () => {
+      cleanup();
     });
-    cancelBtn.setDepth(202);
   }
 
   private showGoodbye(): void {

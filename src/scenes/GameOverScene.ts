@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { getStartingStats, loadSave } from '../systems/SaveSystem';
-import { TEXTURE_KEYS } from '../systems/TextureFactory';
-import { audioSynth } from '../systems/AudioSynth';
+import { getStartingStats, loadSave } from '../systems/saveSystem';
+import { TEXTURE_KEYS } from '../systems/textureFactory';
+import { audioSynth } from '../systems/audio';
 
 export interface GameOverData {
   victory: boolean;
@@ -150,7 +150,11 @@ export class GameOverScene extends Phaser.Scene {
     this.add
       .ellipse(px + 108, py + 204, 130, 22, 0x2a1020, 0.95)
       .setStrokeStyle(1.5, 0xf0c36a, 0.6);
-    const hero = this.add.image(px + 108, py + 140, TEXTURE_KEYS.PLAYER).setScale(5);
+    const heroTex =
+      save.totalClears >= 1 || victory
+        ? TEXTURE_KEYS.PLAYER_CUSTOM
+        : TEXTURE_KEYS.PLAYER_CUSTOM_MASKED;
+    const hero = this.add.image(px + 108, py + 140, heroTex).setScale(5);
     if (victory) {
       // Happy little hop on victory
       this.tweens.add({

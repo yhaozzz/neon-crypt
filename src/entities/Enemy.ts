@@ -1,26 +1,27 @@
 import Phaser from 'phaser';
-import { getCharacterOrigin, TEXTURE_KEYS } from '../systems/TextureFactory';
+import { getCharacterOrigin, TEXTURE_KEYS } from '../systems/textureFactory';
 import {
   easeOutCubic,
   spawnAfterimage,
   spawnMuzzleFlash,
   spawnPulseRing,
   spawnThrowArc
-} from '../systems/Animations';
+} from '../systems/animations';
 
 export type EnemyType = 'chaser' | 'shooter' | 'dasher';
 
 const ENEMY_BASE_SCALE = 2;
 const ENEMY_BODY_RADIUS = 18;
 
-export type EnemyBulletStyle = 'guitar' | 'drum';
+export type EnemyBulletStyle = 'guitar' | 'guitar7' | 'bass' | 'drum';
 
 const ENEMY_BULLET_SCALE = 1;
 
 export class EnemyProjectile extends Phaser.Physics.Arcade.Sprite {
+  public damage = 1;
   private bornAt = 0;
   private spinSpeed = 0;
-  private readonly maxLifetimeMs = 2600;
+  private lifetimeMs = 2600;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, TEXTURE_KEYS.ENEMY_BULLET_GUITAR);
@@ -32,18 +33,30 @@ export class EnemyProjectile extends Phaser.Physics.Arcade.Sprite {
     y: number,
     angleRad: number,
     speed: number,
-    style: EnemyBulletStyle = 'guitar'
+    style: EnemyBulletStyle = 'guitar',
+    lifetimeMs = 2600,
+    damage = 1,
+    scale = 1
   ): void {
     this.enableBody(true, x, y, true, true);
-    this.setTexture(
-      style === 'drum' ? TEXTURE_KEYS.ENEMY_BULLET_DRUM : TEXTURE_KEYS.ENEMY_BULLET_GUITAR
-    );
-    this.setScale(ENEMY_BULLET_SCALE);
+    let tex: string = TEXTURE_KEYS.ENEMY_BULLET_GUITAR;
+    let spin = Phaser.Math.FloatBetween(-0.005, 0.005);
+    if (style === 'drum') {
+      tex = TEXTURE_KEYS.ENEMY_BULLET_DRUM;
+      spin = Phaser.Math.FloatBetween(0.003, 0.006);
+    } else if (style === 'guitar7') {
+      tex = TEXTURE_KEYS.ENEMY_BULLET_GUITAR7;
+      spin = 0;
+    } else if (style === 'bass') {
+      tex = TEXTURE_KEYS.ENEMY_BULLET_BASS;
+      spin = Phaser.Math.FloatBetween(0.0008, 0.0016) * (Math.random() < 0.5 ? -1 : 1);
+    }
+    this.setTexture(tex);
+    this.setScale(ENEMY_BULLET_SCALE * scale);
     this.setRotation(angleRad);
-    this.spinSpeed =
-      style === 'drum'
-        ? Phaser.Math.FloatBetween(0.003, 0.006)
-        : Phaser.Math.FloatBetween(-0.005, 0.005);
+    this.spinSpeed = spin;
+    this.lifetimeMs = lifetimeMs;
+    this.damage = damage;
     this.bornAt = this.scene.time.now;
     const body = this.body as Phaser.Physics.Arcade.Body | null;
     if (body) {
@@ -56,7 +69,7 @@ export class EnemyProjectile extends Phaser.Physics.Arcade.Sprite {
   public preUpdate(time: number, delta: number): void {
     super.preUpdate(time, delta);
     if (!this.active) return;
-    if (time - this.bornAt > this.maxLifetimeMs) {
+    if (time - this.bornAt > this.lifetimeMs) {
       this.deactivate();
       return;
     }
@@ -107,15 +120,16 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     x: number,
     y: number,
     type: EnemyType,
-    enemyBullets?: Phaser.Physics.Arcade.Group
+    enemyBullets?: Phaser.Physics.Arcade.Group,
+    masked = false
   ) {
     // Mutsumi = chaser, Uika = shooter, Umiri = dasher.
     const tex =
       type === 'chaser'
-        ? TEXTURE_KEYS.ENEMY_CHASER
+        ? masked ? TEXTURE_KEYS.ENEMY_CHASER_MASKED : TEXTURE_KEYS.ENEMY_CHASER
         : type === 'shooter'
-          ? TEXTURE_KEYS.ENEMY_SHOOTER
-          : TEXTURE_KEYS.ENEMY_DASHER;
+          ? masked ? TEXTURE_KEYS.ENEMY_SHOOTER_MASKED : TEXTURE_KEYS.ENEMY_SHOOTER
+          : masked ? TEXTURE_KEYS.ENEMY_DASHER_MASKED : TEXTURE_KEYS.ENEMY_DASHER;
 
     super(scene, x, y, tex);
     this.enemyType = type;
@@ -224,6 +238,13 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
           this.nextGhostAt = time;
           const strikeAngle = Math.atan2(this.chaserStrikeDir.y, this.chaserStrikeDir.x);
           spawnThrowArc(this.scene, this.x, this.y, strikeAngle, 0x86efac, 26, 39);
+          // 7-string rhythm guitar: short-range mint sonic slash
+          if (this.enemyBullets) {
+            const wx = this.x + Math.cos(strikeAngle) * 16;
+            const wy = this.y + Math.sin(strikeAngle) * 16;
+            const wave = this.enemyBullets.get(wx, wy) as EnemyProjectile | null;
+            if (wave) wave.fire(wx, wy, strikeAngle, 460, 'guitar7', 235);
+          }
         }
       } else if (this.chaserState === 'strike') {
         body.setVelocity(this.chaserStrikeDir.x * 360, this.chaserStrikeDir.y * 360);
@@ -340,9 +361,12 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
         this.nextActionAt = time + 1700;
         this.attackStartedAt = time;
         this.shooterCharging = false;
-        const bullet = this.enemyBullets.get(this.x, this.y) as EnemyProjectile | null;
-        if (bullet) {
-          bullet.fire(this.x, this.y, angle, 260, 'guitar');
+        // Uika's lead guitar: double-stop riff (two notes with slight spread)
+        for (const offset of [-0.075, 0.075]) {
+          const bullet = this.enemyBullets.get(this.x, this.y) as EnemyProjectile | null;
+          if (bullet) {
+            bullet.fire(this.x, this.y, angle + offset, 260, 'guitar');
+          }
         }
         spawnMuzzleFlash(this.scene, this.x, this.y, angle, 0xfde047, 26, 55);
         spawnPulseRing(this.scene, this.x, this.y, 0xfde047, 14, 32, 220, 39);
@@ -408,6 +432,18 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
           this.dashState = 'idle';
           this.nextActionAt = time + 1600;
           spawnPulseRing(this.scene, this.x, this.y, 0xfef08a, 10, 26, 180, 39);
+          // 5-string bass: heavy, slow low-frequency shockwave fan
+          if (this.enemyBullets) {
+            const dashAngle = Math.atan2(this.dashVel.y, this.dashVel.x);
+            for (const offset of [-0.3, 0, 0.3]) {
+              const wave = this.enemyBullets.get(this.x, this.y) as EnemyProjectile | null;
+              if (wave) {
+                wave.fire(this.x, this.y, dashAngle + offset, 175, 'bass');
+              }
+            }
+            spawnMuzzleFlash(this.scene, this.x, this.y, dashAngle, 0x818cf8, 32, 55);
+            spawnPulseRing(this.scene, this.x, this.y, 0x818cf8, 16, 44, 300, 39);
+          }
         }
       }
     }

@@ -1,4 +1,5 @@
 import { DEFAULT_PLAYER_STATS, PlayerStats } from '../types/game';
+import { DEFAULT_LOADOUT, normalizeLoadout, PlayerLoadout } from './customization';
 
 const SAVE_KEY = 'neon_crypt_save_v1';
 const SETTINGS_KEY = 'neon_crypt_settings_v1';
@@ -23,6 +24,8 @@ export interface SaveData {
   totalShardsEarned: number;
   metaUpgrades: MetaUpgrades;
   currentRun: RunSaveData | null;
+  talkedNpcs: string[];
+  loadout: PlayerLoadout;
 }
 
 export interface GameSettings {
@@ -41,7 +44,9 @@ const DEFAULT_SAVE: SaveData = {
     speedLevel: 0,
     fireRateLevel: 0
   },
-  currentRun: null
+  currentRun: null,
+  talkedNpcs: [],
+  loadout: { ...DEFAULT_LOADOUT }
 };
 
 const DEFAULT_SETTINGS: GameSettings = {
@@ -72,7 +77,9 @@ export function loadSave(): SaveData {
         ...DEFAULT_SAVE.metaUpgrades,
         ...(parsed.metaUpgrades ?? {})
       },
-      currentRun
+      currentRun,
+      talkedNpcs: Array.isArray(parsed.talkedNpcs) ? parsed.talkedNpcs : [],
+      loadout: normalizeLoadout(parsed.loadout)
     };
   } catch {
     return structuredClone(DEFAULT_SAVE);

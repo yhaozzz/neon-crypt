@@ -1,14 +1,14 @@
 import Phaser from 'phaser';
 import { DEFAULT_PLAYER_STATS, PlayerStats } from '../types/game';
-import { getCharacterOrigin, TEXTURE_KEYS } from '../systems/TextureFactory';
-import { audioSynth } from '../systems/AudioSynth';
+import { getCharacterOrigin, TEXTURE_KEYS } from '../systems/textureFactory';
+import { audioSynth } from '../systems/audio';
 import {
   easeOutCubic,
   spawnAfterimage,
   spawnMuzzleFlash,
   spawnPulseRing,
   spawnThrowArc
-} from '../systems/Animations';
+} from '../systems/animations';
 import { Projectile } from './Projectile';
 
 const BASE_SCALE = 2;
@@ -31,6 +31,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private nextDashAvailableAt = 0;
   private dashDir = new Phaser.Math.Vector2(1, 0);
   private nextGhostAt = 0;
+  private nextNoteAt = 0;
+  private nextStepFxAt = 0;
 
   // Procedural animation state
   private facingLeft = false;
@@ -62,9 +64,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     x: number,
     y: number,
     bullets: Phaser.Physics.Arcade.Group,
-    stats?: Partial<PlayerStats>
+    stats?: Partial<PlayerStats>,
+    textureKey: string = TEXTURE_KEYS.PLAYER
   ) {
-    super(scene, x, y, TEXTURE_KEYS.PLAYER);
+    super(scene, x, y, textureKey);
     this.bullets = bullets;
     this.stats = { ...DEFAULT_PLAYER_STATS, ...stats };
 
@@ -147,6 +150,56 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     this.applyProceduralAnimation(time, moveVec, aimAngle);
     this.updateInvulnerability(time);
+    this.spawnRhythmFx(time, moveVec.lengthSq() > 0);
+  }
+
+  /** Small musical notes & footstep sparkles for a rhythmic ambient trail. */
+  private spawnRhythmFx(time: number, moving: boolean): void {
+    if (time >= this.nextNoteAt) {
+      this.nextNoteAt = time + Phaser.Math.Between(430, 640);
+      const note = this.scene.add
+        .image(
+          this.x + Phaser.Math.Between(-24, 24),
+          this.y - Phaser.Math.Between(6, 26),
+          TEXTURE_KEYS.PARTICLE
+        )
+        .setScale(0.55)
+        .setTint(Math.random() < 0.5 ? 0x67e8f9 : 0xf0c36a)
+        .setAlpha(0.7)
+        .setDepth(3)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAngle(Phaser.Math.Between(0, 90));
+      this.scene.tweens.add({
+        targets: note,
+        y: note.y - Phaser.Math.Between(26, 40),
+        x: note.x + Phaser.Math.Between(-10, 10),
+        scale: 0.22,
+        alpha: 0,
+        angle: note.angle + 140,
+        duration: Phaser.Math.Between(700, 920),
+        ease: 'Sine.easeOut',
+        onComplete: () => note.destroy()
+      });
+    }
+    if (moving && time >= this.nextStepFxAt) {
+      this.nextStepFxAt = time + 165;
+      const dust = this.scene.add
+        .image(this.x + Phaser.Math.Between(-9, 9), this.y + 24, TEXTURE_KEYS.PARTICLE)
+        .setScale(0.36)
+        .setTint(0xf9a8d4)
+        .setAlpha(0.38)
+        .setDepth(2)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.scene.tweens.add({
+        targets: dust,
+        y: dust.y + 7,
+        scale: 0.12,
+        alpha: 0,
+        duration: 320,
+        ease: 'Quad.easeOut',
+        onComplete: () => dust.destroy()
+      });
+    }
   }
 
   public takeDamage(amount: number): boolean {
@@ -346,6 +399,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.setAlpha(0.6);
     this.setTint(0xa5f3fc);
     spawnPulseRing(this.scene, this.x, this.y, 0x67e8f9, 10, 46, 260, 40);
+    spawnPulseRing(this.scene, this.x, this.y, 0xf9a8d4, 16, 64, 340, 40);
     audioSynth.playDash();
   }
 
@@ -366,6 +420,27 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const flashX = this.x + Math.cos(aimAngle) * 22;
     const flashY = this.y + Math.sin(aimAngle) * 22;
     spawnMuzzleFlash(this.scene, flashX, flashY, aimAngle, 0xf6d9a8, 24, 60);
+    for (let i = 0; i < 2; i++) {
+      const spread = Phaser.Math.FloatBetween(-0.45, 0.45);
+      const spark = this.scene.add
+        .image(flashX, flashY, TEXTURE_KEYS.PARTICLE)
+        .setScale(0.48)
+        .setTint(i === 0 ? 0xfde68a : 0x67e8f9)
+        .setAlpha(0.9)
+        .setDepth(61)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.scene.tweens.add({
+        targets: spark,
+        x: flashX + Math.cos(aimAngle + spread) * Phaser.Math.Between(18, 40),
+        y: flashY + Math.sin(aimAngle + spread) * Phaser.Math.Between(18, 40),
+        scale: 0.15,
+        alpha: 0,
+        angle: Phaser.Math.Between(-120, 120),
+        duration: Phaser.Math.Between(260, 360),
+        ease: 'Quad.easeOut',
+        onComplete: () => spark.destroy()
+      });
+    }
 
     const count = this.stats.multishot;
     const spreadStep = 0.14;
@@ -377,13 +452,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       const angle = startAngle + i * spreadStep;
       const spawnX = this.x + Math.cos(angle) * 16;
       const spawnY = this.y + Math.sin(angle) * 16;
+      // Keyboard sound-wave: naturally pierces through one enemy.
       bullet.fire(
         spawnX,
         spawnY,
         angle,
         this.stats.bulletSpeed,
         this.stats.bulletDamage,
-        this.stats.pierceCount
+        this.stats.pierceCount + 1
       );
     }
   }
